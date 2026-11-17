@@ -327,6 +327,42 @@ cd ui && E2E_BASE_URL=http://localhost:5173 \
 - Failure screenshots and traces go to `ui/test-results/` (git-ignored).
 - Not part of `make ci` yet: CI has no running UI/API stack.
 
+### Browser tests in CI (CI-01)
+
+The `e2e` job in `.github/workflows/ci.yml` runs the mandatory browser regression on every push to `main` and
+every pull request: `e2e/opening-stock.e2e.ts` (G-06), `e2e/opening-stock-preflight.e2e.ts` (H-08) and
+`e2e/reconciliation.e2e.ts` (E-06), desktop + Pixel 7.
+
+- **Database:** a `postgres:18-alpine` service container created for the job (database `e2e_ci`) and removed with
+  it — every run, including concurrent runs, has its own. Nothing is deleted row by row.
+- **Setup:** `scripts/e2e/setup-ci-database.sh` (refuses any database not named `e2e_*`) applies migrations and
+  seeds, creates the throwaway users `e2e.catalogue`, `e2e.catviewer`, `e2e.approver` with a password generated
+  for the run (masked in logs), PROPOSED test grants (honoured only with `APP_ENV=development`; no owner approval is
+  recorded), locations `E2EA`/`E2EB`, and the placeholder fixtures `docs/evidence/BROWSER-TEST-2026-11-11/po-fixture.sql`
+  and `scripts/e2e/opening-stock-fixture.sql`. It writes the `E2E_*` variables to `$E2E_ENV_FILE` (`KEY=value`
+  lines; values may contain spaces, so load them with `while IFS='=' read -r k v; do export "$k=$v"; done`).
+- **Build once:** `make build-backend` runs first; the setup script then uses `bin/migrate`, `bin/seed`, `bin/user`
+  and `bin/access` (`E2E_BIN_DIR=bin`; without it the script falls back to `go run`). It also checks that `psql`
+  and `openssl` exist before touching the database.
+- **Test grants vs production authorization:** the job's grants are PROPOSED rows written to its own disposable
+  database. The API counts PROPOSED grants only when `APP_ENV=development` and `RBAC_ALLOW_PROPOSED_GRANTS=true`;
+  any other `APP_ENV` refuses to start with that flag, and in staging/production only owner-APPROVED grants count
+  (none exist for these permissions; RB-5). Nothing in the job can reach a real database or record an approval.
+- **Workflow permissions:** `contents: read` only (workflow level); the job uses no repository secrets.
+- **Services:** `bin/api` (`APP_ENV=development`, `OPENING_STOCK_APPROVED_STATUSES` empty — commits stay refused)
+  and Vite on `localhost:5173`; readiness by bounded `curl --retry` on `/api/v1/ready`, no fixed sleeps.
+- **Strict mode:** `REQUIRE_E2E_FIXTURES=1`; then `scripts/e2e/check-playwright-results.mjs` fails the job unless
+  every test passed and none failed, was flaky or was skipped, and writes the table to the job summary.
+- **On failure:** artifact `playwright-<run>-<attempt>` (HTML report, traces, screenshots, JSON results, API and
+  Vite logs), kept 7 days.
+- **Same flow locally:** create an empty `e2e_<name>` database, run the setup script against it, start the API and
+  Vite with the job's variables, run the job's `npx playwright test …` command, then drop the database.
+- **Not in CI yet:** `e2e/opening-stock-commit.e2e.ts` (G-07) needs the owner's approved opening statuses
+  (OQ-47/OQ-49c), the warning policy (OQ-49a) and approve/commit grants (RB-5); `e2e/ageing.e2e.ts` (E-07) needs
+  a documented, approved receipt-ready purchase-order fixture (`E2E_AGEING_PO`). Once those exist: add their
+  variables to the setup script, the spec files to the job's test command, and (G-07) the approved status list to
+  the API step.
+
 ## Checks and CI
 
 | Target | Commands | Fails when |

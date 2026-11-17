@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { expect, test, type APIRequestContext, type Page, type Request } from '@playwright/test'
-import { hasAccount, signIn, watchConsole } from './support'
+import { requirePrerequisites, signIn, unset, watchConsole } from './support'
 
 /**
  * Stock ledger reconciliation (E-06) against the real API and PostgreSQL:
@@ -80,8 +80,16 @@ test.describe('stock ledger reconciliation', () => {
   test('consistent stock reconciles, injected drift is reported, reruns repeat, nothing changes', async ({
     page,
   }, info) => {
-    test.skip(!hasAccount('catalogue'), 'Set E2E_CATALOGUE_* (see DEVELOPMENT_SETUP)')
-    test.skip(!db.container || !db.user || !db.name, 'Set E2E_RECON_DB_* (throwaway database only)')
+    requirePrerequisites(
+      unset(
+        'E2E_CATALOGUE_USERNAME',
+        'E2E_CATALOGUE_PASSWORD',
+        'E2E_RECON_DB_CONTAINER',
+        'E2E_RECON_DB_USER',
+        'E2E_RECON_DB_NAME',
+      ),
+      'Throwaway database only: see DEVELOPMENT_SETUP "End-to-end browser tests" (E-06).',
+    )
     test.setTimeout(120_000)
     const problems = watchConsole(page)
     const tag = `${info.project.name.slice(0, 1)}${Date.now().toString(36)}`.toUpperCase()
@@ -186,7 +194,10 @@ test.describe('stock ledger reconciliation', () => {
   })
 
   test('a user without the report permission is refused', async ({ page }) => {
-    test.skip(!hasAccount('catalogueViewer'), 'Set E2E_CATALOGUE_VIEWER_* (see DEVELOPMENT_SETUP)')
+    requirePrerequisites(
+      unset('E2E_CATALOGUE_VIEWER_USERNAME', 'E2E_CATALOGUE_VIEWER_PASSWORD'),
+      'A throwaway account without stock.reconciliation.view (see DEVELOPMENT_SETUP).',
+    )
     await signIn(page, '/inventory/reconciliation', 'catalogueViewer')
     await expect(page.getByText(/do not have permission/i)).toBeVisible()
     await expect(page.getByRole('button', { name: 'Run reconciliation' })).toHaveCount(0)

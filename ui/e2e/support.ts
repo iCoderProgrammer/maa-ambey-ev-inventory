@@ -68,6 +68,10 @@ export function requirePrerequisites(missing: string[], setup: string): void {
   test.skip(true, message)
 }
 
+/** Names among `names` that are unset only when REQUIRE_E2E_FIXTURES=1 (optional locally, mandatory there). */
+export const unsetWhenRequired = (...names: string[]): string[] =>
+  process.env.REQUIRE_E2E_FIXTURES === '1' ? unset(...names) : []
+
 /** Names of the unset variables among `names`. */
 export const unset = (...names: string[]): string[] => names.filter((n) => !process.env[n])
 

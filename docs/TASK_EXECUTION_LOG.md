@@ -3592,6 +3592,40 @@ INCOMPLETE — readiness + preflight done; H-08 blocked on client data and owner
   vehicles, purchasing, stock ok; vet, swagger-check, OpenAPI drift, typecheck, lint, format, build ok.
 - Not done: no CI E2E job added (needs a full stack + fixture in CI — a separate decision). G-07/E-07 E2E not run.
 
+### CI-01 — Automated Playwright E2E pipeline (2026-11-17; user-requested; not a registry task)
+
+- **Status:** COMPLETE locally; the GitHub Actions run itself is PENDING (no push; Actions cannot run here). Uncommitted.
+- Git at start: `dev` at `7423d11` (`408c18d`, `12ec125` present); only `docs/reports/` untracked. The prompt
+  assumed the G-06 hardening was uncommitted — it was already committed as `7423d11`.
+- Audit: `ci.yml` had backend (Go + PostgreSQL service) and frontend jobs, no browser tests; no scripts directory.
+- Added: job `e2e` in `.github/workflows/ci.yml`; `scripts/e2e/setup-ci-database.sh`,
+  `scripts/e2e/opening-stock-fixture.sql`, `scripts/e2e/check-playwright-results.mjs`. Changed (test only):
+  `ui/e2e/support.ts` (`unsetWhenRequired`), `ui/e2e/opening-stock-preflight.e2e.ts` and
+  `ui/e2e/reconciliation.e2e.ts` (their `test.skip` calls → `requirePrerequisites`, so strict mode cannot skip
+  them; local behaviour unchanged), `.gitignore`, `ui/.prettierignore`, `docs/DEVELOPMENT_SETUP.md`.
+- Local simulation of the job (fresh database `e2e_ci_local`, clean environment, the same script, API variables,
+  readiness commands, test command and gate): 14 passed, 0 failed/flaky/skipped, gate ✓; then the database was
+  dropped. Gate negative checks: strict + missing variable → failed with the variable named; local mode → skipped
+  → gate ✗; strict + missing pending-brand → failed. Setup refuses `maa_ambey_inventory`.
+- Checks: workflow YAML parses (Ruby); bash -n ok; Go vet, unit, integration (openingstock, stock, receiving),
+  swagger-check, OpenAPI drift ok; UI typecheck, lint, format, build, e2e tsc ok; Vitest 438/438.
+- Excluded: G-07 and E-07 browser tests (prerequisites not approved).
+
+#### CI-01 hardening audit (2026-11-17)
+- Confirmed defect fixed: `${{ job.services.postgres.id }}` was in the job-level `env`, where GitHub does not
+  provide the `job` context (only in steps) — the workflow would have been rejected; moved to the test step's `env`.
+- Fixed: the results gate ran under `always()` and added a second, misleading "cannot read report" failure when an
+  earlier step failed or the run was cancelled; now `!cancelled() && steps.playwright.outcome != 'skipped'`.
+- Efficiency: build once (`make build-backend`) before the setup script, which now uses the built CLIs
+  (`E2E_BIN_DIR=bin`) instead of ~30 `go run` invocations (local warm cache: 4.9 s → 1.2 s; larger on a cold runner).
+- Hardening: setup checks for `psql`/`openssl` and missing binaries with actionable messages.
+- Local re-verification (fresh `e2e_ci_local`, clean env, no Go on PATH for setup): 14 passed, 0 failed/flaky/
+  skipped, gate ✓, job-summary table written; gate fails on a missing report and on strict missing `E2E_PO_SUPPLIER`;
+  guard refuses `maa_ambey_inventory`; no test password or DB password in API/Vite logs; database dropped after.
+- Remote (re-checked at release review): `origin/dev` = `7423d11` (the H-08/G-06 commits are pushed; local `dev` 0 ahead,
+  0 behind); CI-01 is uncommitted; `origin/main` = `4ad8413` (a `dev` → `main` PR would carry 19 commits); no open PR;
+  the latest GitHub run (2026-10-27) predates the `e2e` job. REMOTE VERIFICATION PENDING.
+
 <!-- Copy this template for each started task. Update after every stage. -->
 
 <!--

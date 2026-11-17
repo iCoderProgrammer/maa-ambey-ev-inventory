@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { expect, request, test, type Page } from '@playwright/test'
-import { hasAccount, signIn, watchConsole } from './support'
+import { requirePrerequisites, signIn, unset, unsetWhenRequired, watchConsole } from './support'
 
 /**
  * Opening stock RECONCILIATION PREFLIGHT (H-08) against the real API and
@@ -124,11 +124,27 @@ test.describe('opening stock reconciliation preflight (H-08)', () => {
   test('read-only re-check: categories, quantities vs physical count, exceptions, changes since preview', async ({
     page,
   }, info) => {
-    test.skip(
-      !hasAccount('catalogue') || !fixture.brand,
-      'Set E2E_CATALOGUE_* and E2E_OS_* (throwaway fixture)',
+    requirePrerequisites(
+      [
+        ...unset(
+          'E2E_CATALOGUE_USERNAME',
+          'E2E_CATALOGUE_PASSWORD',
+          'E2E_OS_BRAND',
+          'E2E_OS_MODEL',
+          'E2E_OS_VARIANT',
+          'E2E_RECON_DB_CONTAINER',
+          'E2E_RECON_DB_USER',
+          'E2E_RECON_DB_NAME',
+        ),
+        // The unverified-catalogue line is optional locally and mandatory in strict mode.
+        ...unsetWhenRequired(
+          'E2E_OS_PENDING_BRAND',
+          'E2E_OS_PENDING_MODEL',
+          'E2E_OS_PENDING_VARIANT',
+        ),
+      ],
+      'Throwaway database only: see DEVELOPMENT_SETUP "End-to-end browser tests" (H-08).',
     )
-    test.skip(!db.container || !db.user || !db.name, 'Set E2E_RECON_DB_* (throwaway database only)')
     test.setTimeout(120_000)
     const problems = watchConsole(page)
     const tag = `${info.project.name.slice(0, 1)}${Date.now().toString(36)}`.toUpperCase()
@@ -231,11 +247,21 @@ test.describe('opening stock reconciliation preflight (H-08)', () => {
     page,
     baseURL,
   }, info) => {
-    test.skip(
-      !hasAccount('catalogue') || !fixture.brand || !approver.username,
-      'Set E2E_CATALOGUE_*, E2E_OS_* and E2E_H08_APPROVER_* (throwaway fixture)',
+    requirePrerequisites(
+      unset(
+        'E2E_CATALOGUE_USERNAME',
+        'E2E_CATALOGUE_PASSWORD',
+        'E2E_H08_APPROVER_USERNAME',
+        'E2E_H08_APPROVER_PASSWORD',
+        'E2E_OS_BRAND',
+        'E2E_OS_MODEL',
+        'E2E_OS_VARIANT',
+        'E2E_RECON_DB_CONTAINER',
+        'E2E_RECON_DB_USER',
+        'E2E_RECON_DB_NAME',
+      ),
+      'Throwaway database only: see DEVELOPMENT_SETUP "End-to-end browser tests" (H-08).',
     )
-    test.skip(!db.container || !db.user || !db.name, 'Set E2E_RECON_DB_* (throwaway database only)')
     const tag = `${info.project.name.slice(0, 1)}${Date.now().toString(36)}`.toUpperCase()
     await signIn(page, '/inventory/opening-stock', 'catalogue')
     const me = (await (await page.request.get('/api/v1/me')).json()) as {
@@ -277,7 +303,10 @@ test.describe('opening stock reconciliation preflight (H-08)', () => {
   })
 
   test('a user without an import permission is refused', async ({ page }) => {
-    test.skip(!hasAccount('catalogueViewer'), 'Set E2E_CATALOGUE_VIEWER_*')
+    requirePrerequisites(
+      unset('E2E_CATALOGUE_VIEWER_USERNAME', 'E2E_CATALOGUE_VIEWER_PASSWORD'),
+      'A throwaway account without import permissions.',
+    )
     await signIn(
       page,
       '/inventory/opening-stock/00000000-0000-0000-0000-000000000000/preflight',
