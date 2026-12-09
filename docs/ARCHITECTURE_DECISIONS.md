@@ -577,6 +577,482 @@ the server-side session (B-07) and intersect it with any client-supplied `brandI
 
 ---
 
+## ADR-022 — Parts receipts and issues on the stock movement ledger (E-04)
+
+- **Status:** Accepted (technical design; issue reasons, non-supplier receipts, serial register, unit list and grants
+  pending — OQ-34, OQ-36…OQ-38, RB-5).
+- **One ledger, extended (migration 000017):** the approved data model has one `stock_movements` table for
+  "unit_id or stock_item_id" (System Architecture §5), so parts movements are E-01 ledger rows with
+  `item_type = 'STOCK_ITEM'`, `stock_item_id`, `uom`, `supplier_id`, `reason`; quantities became `numeric(12,3)`
+  (vehicle rows stay 0/1). Every 000015 vehicle rule is kept and now scoped to `item_type = 'VEHICLE_UNIT'`
+  (`stock_movements_item_ref_valid`, `_transition_valid`, `_quantity_valid`, `_source_complete`); the vehicle branch of
+  `stock_movement_apply` is unchanged. Not a second ledger: each receipt/issue is exactly one row.
+- **Types:** `PARTS_RECEIPT` (after > before; `source_type SUPPLIER_DELIVERY` with `supplier_id` and the challan/invoice
+  number in `source_reference`) and `PARTS_ISSUE` (after < before, after ≥ 0; `STAFF_ACTION` with a required free-text
+  `reason`, optional reference). A parts row has no status and happens at one location (`from = to = location`).
+- **Balances:** `stock_item_balances (stock_item_id, location_id, quantity numeric(12,3) ≥ 0, version)`. Inserting a
+  movement is what changes it: the apply trigger share-locks the SKU (ACTIVE, `QUANTITY`, unit equal to the movement's),
+  the location (active) and a receipt's supplier (not ARCHIVED), creates the row empty if missing, and updates it only
+  where `quantity = quantity_before` (`stock_movements_from_matches_balance`). A guard accepts that update alone
+  (trigger depth > 1, marker for the row, version + 1) and empty inserts (0, version 1); no other insert/update, no
+  delete or truncate. At commit each balance equals its latest movement, or 0 without one
+  (`stock_item_balances_ledger_reconciles`). `CHECK (quantity >= 0)` is the last guard against negative stock.
+- **Service (`stock.PostParts`, inside the caller's transaction):** validate (quantity > 0, ≤ 3 decimals, no
+  exponent/sign; unit given = SKU's; references; Idempotency-Key) → location in scope → early replay → share-lock SKU,
+  check location/supplier → create/lock the balance row (`INSERT … ON CONFLICT DO NOTHING` then `SELECT … FOR UPDATE`:
+  concurrent first receipts queue on the row) → replay check again → new quantity computed in SQL (no floats) →
+  `INSUFFICIENT_STOCK` if below 0 → insert movement (trigger applies) → audit `stock_item.received` /
+  `stock_item.issued` → return movement + balance. Refusals write nothing and leave the key free.
+- **Idempotency:** the ledger's unique `(actor_id, idempotency_key)` — one key space per user for vehicle and parts
+  movements; `request_hash` over type, SKU, location, canonical quantity (`5` = `5.000`), unit, supplier, reference,
+  reason, note. Same key + same request = first result (`Idempotent-Replayed`); otherwise `IDEMPOTENCY_KEY_REUSED`
+  (also when the key was used for the other kind of movement; the E-01 vehicle replay now checks this too).
+- **SERIAL SKUs fail closed** (`TRACKING_NOT_SUPPORTED`, and `stock_movements_item_quantity_tracked` in the database):
+  no serial register or serial policy exists, and a bulk count would claim serial tracking it does not do (OQ-38).
+- **No unit conversion** (OQ-34): the request's `uom` must equal the SKU's.
+- **Permissions:** `stock.parts.view` (balances, history), `stock.parts.receive` (+ `suppliers.view`, the receipt names a
+  supplier), `stock.parts.issue`; **no grants**. Every operation and read is limited to the caller's location scope
+  (out-of-scope `locationId` 422; reads filtered). Supplier ID/name are hidden in history without `suppliers.view`.
+- **API:** `GET /stock-items/{id}/balances`, `GET /stock-items/{id}/stock-movements`, `POST /stock-items/{id}/receipts`,
+  `POST /stock-items/{id}/issues`. The global movement timeline stays E-02.
+- **Not here:** adjustments/counts (E-05), reversals (OQ-33), transfers between locations (OQ-32), cost/price/valuation
+  and batch/lot (OQ-36), reorder alerts, receipts from sources other than a supplier (OQ-37).
+- **Rollback:** the down migration refuses while parts movements exist (append-only history is not destroyed).
+
+---
+
+## ADR-023 — Stock counts and adjustment approval (E-05)
+
+- **Status:** Accepted (technical design; approval thresholds, who approves, self-approval exceptions, vehicle
+  discrepancy corrections and grants pending — OQ-39, OQ-40, A-05, RB-5).
+- **A count is the adjustment request (PRD §5.3, LED-005, LED-006; System Architecture §5 "stock_counts,
+  stock_count_lines, stock_adjustments").** Migration 000018: `stock_counts` (number `SC-000001`, one location,
+  `DRAFT → SUBMITTED → APPROVED | REJECTED`, creator/submitter/decider with times, decision note/reason, version,
+  create and decision idempotency keys) and `stock_count_lines` (one per SKU or vehicle unit per count). The
+  "adjustment" is the posted ledger movement, linked from its line (`posted_movement_id`); no third table. Routes are
+  `/stock-counts…` (the architecture's `/stock-adjustments` names the same resource).
+- **Server-derived values:** when a line is recorded the server reads the expected quantity (balance at the count's
+  location, 0 if none) or the unit's status, and the balance/unit version; `variance` is a generated column
+  (observed − expected). A variance needs a reason (CHECK). The client cannot send expected values, variance, status
+  or actor.
+- **Stale counts are refused, not "corrected":** submit and approval compare each line's recorded version with the
+  ledger (approval under `FOR UPDATE` locks on every balance/unit). Any movement since → `STOCK_CHANGED_SINCE_COUNT`,
+  nothing posted; the counter re-records the line (draft) or the approver rejects. An empty balance row (version 1,
+  never moved) counts as "no row".
+- **Posting (approval, one transaction):** lock count → replay check → status/version → policy → separation of duties
+  → lock and re-check lines → per parts line with a variance insert one `COUNT_ADJUSTMENT` (STOCK_ITEM, expected →
+  observed, ≥ 0, `source_type STOCK_COUNT`, `source_id` = count, `source_reference` = number, reason = line's;
+  the E-04 apply trigger moves the balance) → link the line → mark APPROVED → audit. Guards at commit:
+  `stock_counts_posted_as_counted` (an APPROVED count has exactly its lines' movements, each from expected to
+  observed; other counts none), `stock_movements_count_approved` (a COUNT_ADJUSTMENT needs its approved count and
+  line), unique `stock_movements_count_adjustment_once (source_id, stock_item_id)`. Concurrent approvals queue on the
+  count row: one posts, a same-key repeat by the same approver replays, everything else is `INVALID_STATE`.
+- **No threshold (LED-005 "configurable value/quantity threshold" not approved, A-05):** `approval_policy` is
+  `APPROVER_REQUIRED` for every count (CHECK allows nothing else; an unknown policy fails closed). Nothing is approved
+  automatically, whatever its size; without a user who holds `stock.adjustment.approve` and took no part, counts stay
+  SUBMITTED and stock does not change.
+- **Separation of duties (LED-006, safe default until OQ-40):** the creator, the submitter and anyone who recorded a
+  line (or did so earlier, per the audit trail) never approve or reject (`SELF_APPROVAL_NOT_ALLOWED`, audited DENIED).
+  The database also refuses `decided_by` = creator or submitter (`stock_counts_no_self_decision`).
+- **Vehicle units:** a line says whether the unit (recorded at the count's location) was found. A discrepancy is a
+  recorded finding: approval writes no movement and never changes the unit — no approved movement exists for a
+  missing or found vehicle (OQ-33, OQ-39). E-01 transition rules are untouched.
+- **Parts:** QUANTITY-tracked, ACTIVE SKUs only (SERIAL → `TRACKING_NOT_SUPPORTED`, OQ-38); unit = SKU's (OQ-34).
+- **Permissions:** `stock.adjustment.view` (new), `stock.adjustment.create` (create, record, submit) and
+  `stock.adjustment.approve` (approve, reject) from 000004; **no grants**. Every read and write is limited to the
+  caller's location scope.
+- **History:** counts and lines are never deleted (guards); lines change only while DRAFT; a decided count never
+  changes. The E-04 receipts/issues history endpoint keeps its contract (adjustments are read through their count).
+- **Not here:** thresholds and their configuration screen, recounts/cancelling a draft, cycle-count scheduling,
+  valuation of variances, vehicle corrections, blind counts (hiding the expected quantity from counters).
+- **Rollback:** the down migration refuses while any count exists.
+
+---
+
+## ADR-024 — PDI checklist and disposition (D-06)
+
+- **Status:** Accepted (technical design; checklist content, PDI policy beyond the diagram, who may record and grants
+  pending — OQ-31, OQ-41, A-05, RB-5).
+- **One complete inspection per request (PRD §4.4, INV-008, FR-006; System Architecture §6, endpoint
+  `POST /api/v1/vehicle-units/:id/pdi`).** Migration 000019: `pdi_inspections` (number `PDI-000001`, unit, disposition
+  `PASS`/`HOLD`/`REJECT`, server-computed `result` `ALL_PASSED`/`HAS_FAILURES`/`NOT_CHECKED`, from/to status, the
+  unit's location, notes, the movement that applied it, `inspected_by` + database `inspected_at`, request id,
+  per-inspector idempotency key + request hash), `pdi_inspection_items` (one PASS/FAIL outcome per applicable
+  checklist item, note required for FAIL) and `pdi_inspection_attachments` (B-09 evidence). No draft: the inspection is
+  the decision. All three tables are append-only (guards; `insufficient_privilege` on UPDATE/DELETE/TRUNCATE); history
+  is the list of inspections per unit. No version column on an inspection (it never changes); concurrency is the
+  unit's `version`.
+- **Dispositions use only the approved lifecycle edges (OQ-31 unresolved):** PASS = RECEIVED_PENDING_PDI → AVAILABLE
+  (`PDI_PASS`), HOLD = RECEIVED_PENDING_PDI → QUALITY_HOLD (`QUALITY_HOLD`), REJECT = QUALITY_HOLD → REJECTED
+  (`REJECT`). A direct reject of a unit awaiting PDI and any release or re-hold of a QUALITY_HOLD unit are refused with
+  409 `INVALID_STATE` (audited DENIED), and the `pdi_inspections_transition_valid` CHECK mirrors them; the E-01 ledger
+  CHECKs are unchanged. When OQ-31 is answered the edges are added by migration in both places.
+- **PASS never makes unposted stock saleable:** a vehicle unit exists only once its goods receipt is POSTED
+  (`vehicles.RegisterFromReceiptUnit` inside D-07's posting transaction; the database refuses a unit whose receipt is
+  not posted at commit). PDI therefore always follows posting, and PASS → AVAILABLE is the approved edge (PRD/H-02
+  "GRN → PDI → available"). A unit without a chassis/frame number cannot pass or be held (INV-002).
+- **Through the ledger (INV-009):** the movement is written by `stock.MoveUnit` in the same transaction (unit lock,
+  scope, version, starting status, trigger applies status + `version + 1`, audit `vehicle_unit.moved`), with a new
+  optional `MoveRequest.Source` → `source_type PDI_INSPECTION`, `source_id` = inspection, `source_reference` = its
+  number (`stock_movements_source_complete`). Commit-time guards: `stock_movements_pdi_inspection` (a PDI_INSPECTION
+  movement needs its inspection), `pdi_inspections_movement_matches` (same unit, type, edge, source and location),
+  `pdi_inspections_pass_outcomes` (a pass has outcomes, all PASS), `pdi_inspections_evidence_required` (hold/reject
+  have evidence), `pdi_inspection_items_brand_matches`, `pdi_inspection_attachments_owner_matches`; unique
+  `stock_movements_pdi_once (source_id)`. `STAFF_ACTION` stays valid for PDI movement types at the database level so
+  the E-01 contract and its tests are unchanged; the only route that makes PDI movements always names the inspection.
+- **Checklist is data, not code:** `pdi_checklist_items` (code, label, description, optional brand, sort order,
+  ACTIVE/RETIRED; never edited or deleted — retire and create, so outcomes keep their meaning; one active code per
+  brand scope). **No item is seeded** (no approved checklist, OQ-41). The applicable checklist of a unit = active
+  every-brand items + its brand's items. Every applicable item must have exactly one outcome (none missing, none
+  unknown/retired/other-brand). A PASS needs at least one applicable item (409 `PDI_CHECKLIST_NOT_CONFIGURED`,
+  audited DENIED) and every outcome PASS: nothing unconfigured counts as passed. A HOLD/REJECT is allowed without a
+  configured checklist (`result NOT_CHECKED`) because it only removes the unit from saleable stock. There is no
+  NOT_APPLICABLE outcome and no mandatory/optional flag: that is policy (OQ-41).
+- **Evidence (INV-008 "issue notes and evidence"; FR-016):** HOLD and REJECT need notes and at least one attachment;
+  PASS may carry photos. Evidence must be the inspector's own unlinked upload (`POST /attachments`) whose location
+  equals the unit's (both null allowed); it is linked once (owner `pdi_inspection`) and can never serve another unit.
+  `attachments.canSee` for owner `pdi_inspection` needs `attachments.view` + `vehicle_units.view`, and the location
+  check covers the unit's scope. Inspection reads list evidence metadata only with `attachments.view`
+  (`evidenceHidden` otherwise); files open only through signed attachment links.
+- **Idempotency and concurrency:** `Idempotency-Key` required; unique `(inspected_by, idempotency_key)`; the lookup
+  runs after the unit row lock, so concurrent repeats wait and replay (200, `Idempotent-Replayed: true`); same key with
+  another request → `IDEMPOTENCY_KEY_REUSED`. Different concurrent requests on one unit: one wins, the rest get
+  `VERSION_CONFLICT` (or `INVALID_STATE`). The movement uses a derived key `pdi-<inspection id>`.
+- **Saleable stock (INV-006/007, PO-006):** `vehicles.IsSaleable` = AVAILABLE only; `GET /vehicle-units?saleable=true`
+  lists only AVAILABLE units (false = every other status); PDI responses carry `saleable`.
+- **Permissions:** `vehicle_units.pdi.record` (record) and `vehicle_units.pdi.checklist.manage` (create/retire items),
+  new, **no grants**; reading uses `vehicle_units.view`. All reads and writes respect location scope (units without a
+  location are in every scope, as in D-04/E-01).
+- **Not here:** PDI screens (D-06 frontend), receipt posting (D-07), the vehicle list/detail UI (D-08), PDI hold
+  reports/queues (G-04), service hold, returns to supplier, re-inspection policy.
+- **Rollback:** the down migration refuses while any checklist item, inspection or PDI movement exists.
+
+---
+
+## ADR-025 — Atomic goods receipt posting (D-07)
+
+- **Status:** Accepted (technical design; receiving location policy, required documents, over-receipt basis, who may
+  post and grants pending — OQ-24, OQ-25, OQ-27, RB-5).
+- **One route, one transaction (System Architecture `POST /api/v1/goods-receipts/:id/post`; PO-003…PO-005,
+  INV-001, INV-009).** Package `internal/modules/receiving` (`post.go`). Order inside the transaction: lock the receipt
+  (`FOR UPDATE`) → replay lookup for the poster's key → status (POSTED/CANCELLED → `INVALID_STATE`) → `version` → lock
+  the PO (`FOR UPDATE`, same order as D-03 saves, so no deadlock) and require APPROVED/PARTIALLY_RECEIVED → the
+  location (active, in the caller's scope) → re-read every receipt line with its PO line **as it is now** → blockers →
+  chassis numbers locked (advisory locks, D-03) and checked against every other open/posted receipt → for each
+  ACCEPTED captured unit `vehicles.RegisterFromReceiptUnit` (unit at RECEIVED_PENDING_PDI, REGISTERED history, RECEIPT
+  movement through the E-01 ledger, `vehicle_unit.registered` audit) → PO lines `received_quantity += received` → PO
+  status → receipt POSTED (`posted_by`, database `posted_at`, location, key, request hash, `version + 1`) → POSTED
+  history → `goods_receipt.posted` audit → commit. Commit-time guards from D-04/E-01 (receipt POSTED for every unit,
+  ledger reconciles) run last. Any error rolls back everything (tested with a simulated failure after all writes).
+- **Blockers (409 `POSTING_BLOCKED`, audited DENIED):** nothing received; a line whose captured ACCEPTED/REJECTED
+  units do not equal its accepted/rejected quantities (PO-004, INV-001: every received unit captured individually);
+  a line above ordered − posted (PO as it is now) without a stored over-receipt authorisation covering the received
+  quantity (PO-003). Other open drafts are **not** subtracted at posting (they have not received anything yet).
+  Deliberately not blockers (no approved rule): a missing chassis/frame number (INV-002 applies when the unit leaves
+  PDI — D-06 refuses PASS/HOLD without one), an unexplained rejection (warning), missing documents (OQ-25), brand or
+  catalogue changes since the PO was approved (no rule; the PO was eligible when approved).
+- **Quantities:** a posting adds the line's **received** quantity (accepted + rejected) to `received_quantity`, the
+  basis D-03 already uses for availability (OQ-27 asks whether rejected units should count). PO status after
+  posting: RECEIVED when every line has `received_quantity ≥ quantity`, otherwise PARTIALLY_RECEIVED; a status change
+  writes a PO history entry `GOODS_RECEIVED` (note = GRN number; new action value, migration 000020).
+- **Location (OQ-24 still open for PO delivery locations):** the poster states where the goods were received
+  (`locationId`, required: an active location in their scope). It is stored on the receipt (`goods_receipts.location_id`)
+  and every registered unit starts there, so PDI, counts and scope work from day one.
+- **Identifiers:** chassis/frame numbers are compared normalised (D-05, OQ-26). A number on another open/posted
+  receipt → 409 `DUPLICATE`; a number already registered (the unique index decides races) → 409
+  `DUPLICATE_IDENTIFIER` with `lines[i].units[j].chassisNumber` (receipt-detail order). Motor/battery/charger numbers
+  have no uniqueness rule (OQ-4, OQ-30).
+- **PDI:** posting never makes stock saleable: units start at RECEIVED_PENDING_PDI; REJECTED captured units create no
+  vehicle (their return flow is not approved yet). D-06 decides PASS/HOLD afterwards.
+- **Idempotency:** `Idempotency-Key` required; stored with a SHA-256 of (receipt, version, location) and the poster,
+  unique `(posted_by, post_idempotency_key)`. The lookup runs after the receipt lock, so concurrent repeats wait and
+  replay (200, `Idempotent-Replayed: true`, nothing written again); the same key with another request or another
+  receipt → `IDEMPOTENCY_KEY_REUSED`. A refused or failed attempt stores nothing, so its key stays usable. Movement keys
+  stay `receipt-unit-<captured unit>` (E-01), so a unit can never be received twice.
+- **Immutability (PO-005):** new trigger `goods_receipts_status_guard`: a POSTED or CANCELLED receipt row never changes;
+  posting columns are set only together with POSTED. Lines, units, documents and history were already guarded (D-03).
+- **Permissions:** `goods_receipts.post` (new, **no grants**) plus `goods_receipts.view`; deny by default. The creator
+  may post their own receipt (no maker-checker rule approved; RB-5). No per-user brand scope exists yet (RB-5).
+- **Not here:** reversal/correction of a posted receipt (PO-005; OQ-33), return of rejected units to the supplier,
+  supplier bill variance (PO-007), the posting screen (D-07 frontend).
+- **Rollback:** the down migration refuses while any receipt was posted through D-07 or any `GOODS_RECEIVED` PO
+  event exists.
+
+## ADR-026 — Vehicle list and detail; D-08 ↔ E-02 order (D-08, OQ-8)
+
+- **Status:** Accepted (technical sequencing; per-user brand scope and grants pending — RB-5).
+- **OQ-8 resolution (registry unchanged).** The registry lists D-08 → E-02 and E-02 → D-08. Neither needs the
+  other's code: D-08 needs per-unit history, E-02 needs vehicle identifiers. Same split as E-04 (`GET
+  /stock-items/{id}/stock-movements` while the timeline stays E-02): **D-08 first** adds a read-only per-unit ledger
+  read, `GET /vehicle-units/{id}/stock-movements`, and a history section on the vehicle detail screen; **E-02 later**
+  owns the cross-unit movement list/detail endpoint, its filters, actor/reference permission shaping, and the shared
+  timeline component, which may replace D-08's section and reuse its route and `VehicleUnitMovement` contract. No
+  ledger write, no new movement type, no E-02 filter scope in D-08.
+- **List (D-08 additions):** `modelId`, `receivedFrom`/`receivedTo`, `minAgeDays`/`maxAgeDays`, `sort` (6 values, each
+  ending with the unit id so pages are stable), `ageDays` on every unit (`current_date − received_date`, database date;
+  E-07 owns ageing policy and buckets). Filters are parameterised and combine with AND; joins are one-to-one, so no
+  row repeats; count and page use the same WHERE. Age filters are written on `received_date` so its index applies.
+  **Colour is not filterable**: vehicle units carry no colour (not captured on receipt, migration 000013 comment);
+  adding one needs a receiving rule first. **No per-user brand scope** exists (RB-5); location scope applies as in
+  D-04.
+- **Detail:** adds `documents` — the unit's goods receipt documents and PDI evidence — filtered by
+  `attachments.CanSee` (exported in this task: the same object-level rule as every attachment route), so a listed file
+  is always downloadable by that caller and others are not revealed; `documentsHidden` is `true` exactly when the
+  caller lacks `attachments.view` (permission-derived, says nothing about the data). No storage key or URL. The cost
+  stays shaped by `vehicle_units.cost.view` (D-04); movements carry no cost.
+- **Movements:** `stock_movements` for the unit (`item_type = 'VEHICLE_UNIT'`), ledger order (`seq`) asc/desc,
+  paginated, with from/to status and location, source (GRN / PDI inspection / staff action) and actor. A unit outside
+  the caller's scope is 404; a location outside the scope is named by id only.
+- **Performance (2,000 units, throwaway DB):** a list page with count 15–20 ms; brand+status+age 1.3 ms execution;
+  substring identifier search is a sequential scan (1.3 ms at 2,000 rows) — a trigram index is the follow-up if the
+  fleet grows by orders of magnitude; per-unit movements use `stock_movements_unit_idx`. No migration in D-08.
+- **Not here:** QR/barcode (D-09), reservations/sales/transfers/status changes, colour capture, E-02's timeline.
+
+## ADR-027 — Stock movement timeline (E-02)
+
+- **Status:** Accepted (read model; per-user brand scope and production grants pending — RB-5).
+- **Builds on ADR-020/022/023/024/025/026.** One read-only list/detail over the existing `stock_movements` ledger
+  (vehicle and parts rows): `GET /stock-movements`, `GET /stock-movements/{id}`. It reads rows as recorded — no new
+  movement type, status, write path, correction or derived history. D-08's per-unit route and E-04's per-SKU route
+  stay as they are (ADR-026 split kept: D-08 = one unit's history, E-02 = the whole ledger).
+- **No new permission.** A movement is part of its item's history, so a row is visible exactly when that history is:
+  `vehicle_units.view` (+ the unit's current location in scope, or none yet — D-04/D-08) for vehicle rows,
+  `stock.parts.view` (+ the movement's location in scope — E-04) for parts rows. The route needs either; inside,
+  rows are filtered per item type. A dedicated `stock.movements.view` key was not invented: it would let someone read
+  units or parts the vehicle/parts screens deny.
+- **Linked records are not opened by a movement.** The source ID/reference (and the reason/note that came from it) is
+  returned only when the caller could open that source: `goods_receipts.view` for GRNs, `stock.adjustment.view` for
+  stock counts; otherwise `sourceHidden: true`. The `sourceReference` filter matches only visible sources, so a hidden
+  reference cannot be confirmed by searching for it. PDI inspections are readable with `vehicle_units.view` (D-06's
+  own rule); supplier challan numbers (E-04) have no linked record; supplier fields need `suppliers.view`. Actor =
+  user ID + display name (no username or contact data). No cost, price, document or storage data is part of a movement.
+- **Ordering and paging:** ledger sequence `seq` (unique; asc/desc), offset paging with count; one WHERE for both, every
+  join one-to-one. Date filters are RFC 3339 instants with an offset (`from` inclusive, `to` exclusive) on
+  `created_at` — the API is UTC and no business time zone is documented, so the client converts the user's calendar day.
+- **Performance (throwaway DB, 30,011 movements, every location):** list page 8–21 ms and count 11–12 ms without new
+  indexes (sequential scan + hash join to `vehicle_units` for the scope rule); substring `q` 21 ms. A btree on
+  `stock_movements (seq)` would make the page 0.1–2.4 ms, but the count dominates the request, so it was **not added**
+  (no migration). Follow-up when the ledger reaches ~10⁵–10⁶ rows: the `seq` index and/or keyset paging, and a cheaper
+  total.
+- **Screens (frontend):** `/inventory/movements` (table on desktop, cards on phones) and
+  `/inventory/movements/:movementId`; nav link shown with either view permission. Filters live in the URL through a
+  timeline-local `useUrlFilters`, which applies each change on top of the latest one — the shared catalogue
+  `useListParams` builds on the last *rendered* URL, so two changes in one frame could overwrite each other (reported
+  in D-08; the shared helper is left unchanged to avoid a cross-feature refactor; a regression test proves the
+  difference). Date filters are the user's calendar days, sent as the instants they start (`to` = start of the next
+  day, exclusive); times are shown in the browser's zone with the UTC offset stated on the page. Links appear only
+  for a reference the server returned and a screen the user may open (vehicle `vehicle_units.view`, SKU
+  `stock_items.view`, GRN `goods_receipts.view`, count `stock.adjustment.view`, PDI with the unit; no PO or sale link —
+  a movement carries neither). D-08's per-vehicle history section is unchanged (it may adopt this component later).
+- **Not here:** brand scope (none exists, RB-5); reversals/corrections (no approved flow, LED-002); sale/reservation
+  movements (F-04/F-07); E-06 reconciliation; any write.
+
+---
+
+## ADR-028 — Stock ledger reconciliation (E-06)
+
+- **Status:** Accepted (read-only report; production grant of the new permission pending — RB-5 / A-05).
+- **What it checks (LED-001…LED-004, INV-009).** Vehicle units: no movement (`VEHICLE_NO_MOVEMENTS`), history not
+  starting with the RECEIPT (`VEHICLE_MISSING_RECEIPT`), a later RECEIPT (`VEHICLE_REPEATED_RECEIPT`), status or
+  location different from the latest movement (`VEHICLE_STATUS_MISMATCH`, `VEHICLE_LOCATION_MISMATCH`), latest
+  movement not leaving the unit held (`VEHICLE_NOT_HELD`), a movement not starting at the status/location/quantity the
+  previous one ended at (`VEHICLE_BROKEN_CHAIN`). Parts, per SKU and location: balance ≠ quantity after the latest
+  movement, 0 without one (`PARTS_BALANCE_MISMATCH`), movements without a balance row (`PARTS_BALANCE_MISSING`),
+  a balance below zero (`PARTS_NEGATIVE_BALANCE`), a movement not starting from what the previous one left, the first
+  from 0 (`PARTS_BROKEN_CHAIN`). Only rules already in the schema/business rules are checked; no state or transition
+  is invented. **Severity:** HIGH = the record disagrees with the ledger or its origin is missing (stock figures are
+  wrong); MEDIUM = the history is inconsistent while the record still matches its latest movement.
+- **Why, when the database already refuses drift at commit** (`vehicle_units_ledger_reconciles`,
+  `stock_item_balances_ledger_reconciles`): reconciliation is the independent after-the-fact check. It detects drift
+  if those guards were ever bypassed (a database owner can switch triggers off — audit M-2) and is the basis for
+  H-08 (opening stock and physical reconciliation).
+- **Read-only, one snapshot.** All queries run in one `READ ONLY, REPEATABLE READ` transaction: the database itself
+  refuses any write (tested: SQLSTATE 25006), and a movement committed during a run is wholly outside it, so
+  concurrent stock changes cannot create false findings (tested with a commit between the queries and under load).
+  Concurrent runs therefore need no lock. Nothing is repaired; corrections use the approved count/adjustment flow
+  (E-05) or a future approved reversal flow (OQ-33).
+- **No stored runs (no run table).** E-06 asked not to add database writes merely to log a run. A run is
+  `GET /stock-reconciliation`: computed on request, returned with a `runId` that is written only to the structured
+  server log (`stock reconciliation started/completed/failed` with user, coverage, counts, duration). Filters and
+  paging are applied to the full result in memory, so the summary always describes the whole run and every page is
+  self-consistent (each page request is its own run). Discrepancy `reference` is deterministic
+  (`TYPE:item[:location][:movement]`), so the same finding has the same reference on every run. Persisted run history
+  or a scheduled job can be added if the owner asks for one (no scheduler exists).
+- **Permission.** New `stock.reconciliation.view` (migration 000021; catalogue row only, no grant). Rows also need the
+  item's own view rule (as E-02): vehicle units `vehicle_units.view` + current location in scope (or none yet);
+  parts balances `stock.parts.view` + location in scope. Holding the report permission without either is 403. A
+  location outside the scope is named by ID only; no cost is read. No per-user brand scope exists (RB-5).
+- **Scale.** Set-based SQL (window functions, `DISTINCT ON`) over the whole ledger per run; fine at pilot volume
+  (≈3 ms on the throwaway stack). At ~10⁵–10⁶ movements, measure in H-05; persisted runs or a scheduled job would then
+  avoid recomputing per page.
+- **Screen.** `/inventory/reconciliation` (nav link with the new permission): a run starts only when the user asks;
+  it is never re-run in the background (no refetch on focus/reconnect/remount); "Run again" and changed filters start
+  new runs; a run from earlier in the session is shown with its own time. Summary metrics, filters in the URL,
+  expected (ledger) vs actual (record), explanation, stable reference, links only where the user may open the
+  record. No repair or adjust control.
+
+## ADR-029 — Stock ageing (E-07)
+
+- **Status:** Accepted for goods-receipt stock. Opening-stock origin is implemented as a rule but cannot be exercised
+  until G-06/G-07 create opening-stock units. Band thresholds are PROPOSED (LED-008 recommended defaults) until the
+  owner approves them; the business time zone default needs confirmation (OQ-45).
+- **Origin date (LED-008).** Only an approved origin: the unit's `received_date` when its goods receipt is `POSTED`
+  and its received date equals the receipt's (already enforced at registration by `vehicle_units_source_check`), source
+  `GRN`; later an approved opening-stock date (`OPENING_STOCK`, G-07). Never `created_at`, registration, PO, PDI, today
+  or a fallback. Anything else is `MISSING_ORIGIN` with a reason (`GRN_NOT_POSTED`, `GRN_DATE_MISMATCH`,
+  `FUTURE_ORIGIN_DATE`, `UNSUPPORTED_SOURCE`, `OPENING_NOT_APPROVED`, `NO_ORIGIN_DATE`): no age, no band, counted
+  separately, never shown as 0 days. With the database guards in place only `FUTURE_ORIGIN_DATE` can arise in normal
+  use (a receipt dated after today's business date); the others signal data drift (see ADR-028).
+- **Business date and calculation.** Ages count to the business date: the current date in `BUSINESS_TIME_ZONE`
+  (IANA, default `Asia/Kolkata`; tzdata embedded). Origin dates are date-only; age = business date − origin date in
+  whole calendar days (no partial days; received today = 0). D-08's `ageDays` (previously the database's UTC
+  `current_date`) now equals `ageing.ageDays` and is null without a reliable origin; `minAgeDays`/`maxAgeDays` use the
+  same business date and select only units with a reliable origin. The rule lives in one Go function
+  (`ageing.Evaluate`); list/summary SQL filters use the same conditions (tested to agree).
+- **Bands.** Configurable data, not code: `stock_ageing_band_sets` (versions) + `stock_ageing_bands` (migration
+  000022). Convention: `minDays <= age <= maxDays`, both inclusive, whole days; the first band starts at 0, each starts
+  the day after the previous ends (no gap/overlap), only the last is open-ended — validated by the API (field errors)
+  and again at commit by a constraint trigger. Versions are append-only (the one allowed change is PROPOSED →
+  APPROVED); bands are applied on read, so a change never rewrites stock history. Version 1 = LED-008 recommended
+  defaults (0–30, 31–60, 61–90, >90), `PROPOSED`. `POST /stock-ageing/band-sets` proposes a new version
+  (`stock.ageing.configure`, optimistic `expectedVersion`), `POST /stock-ageing/band-sets/approve` approves the current
+  proposal (same permission, never by its proposer — maker-checker; audited, refusals DENIED). The current version is
+  used whether proposed or approved; its status is shown wherever bands are shown. With no configuration, ages are
+  still returned without bands. No configuration screen yet (API only; not in E-07's UI scope).
+- **API.** Extends D-08 rather than a parallel API: every unit (list/detail) carries `ageing`; list filters
+  `ageingBand` (key of the current set; unknown → 422) and `originStatus=KNOWN|MISSING`; `GET
+  /vehicle-units/ageing-summary` counts the same filters by band and missing reason (total = withOrigin +
+  missingOrigin); `GET /stock-ageing/configuration` (vehicle_units.view or stock.ageing.configure). Read paths change
+  nothing. Location scope as D-08; no per-user brand scope (RB-5).
+- **Scope limits.** Vehicles only: parts are fungible quantities (no GRN per piece, no FIFO layers), so LED-008 has
+  no per-piece origin for them. Sold/delivered units do not exist yet; when F-07 adds them, whether their age stops at
+  the sale date is an owner decision (OQ-46). Ages are calculated for every unit regardless of status.
+
+## ADR-030 — Opening stock import preview (G-06)
+
+- **Status:** Accepted (preview only; commit is G-07). Template content awaits A-04 sign-off; limits are proposals.
+- **Template OS-IMPORT-1 (CSV only).** First line `#template:OS-IMPORT-1`, second line the header, one vehicle per line
+  from line 3; columns in any order, optional ones may be left out, unknown/duplicate columns refuse the file. Columns
+  (A-04 field list × existing schema): brand*, model_code*, variant_code*, colour, chassis_number*, motor_serial,
+  battery_serial, charger_serial, location_code*, stock_status*, received_date (YYYY-MM-DD), provenance*, supplier,
+  purchase_order_reference, goods_receipt_reference, supplier_invoice_reference, acquisition_cost, notes (* required).
+  The template carries no data row. **XLSX is not accepted**: A-04's approved artefact is a `.csv`, the repo has no
+  spreadsheet parser, and adding one is an unapproved dependency (OQ-48). Content is sniffed (`text/plain` + `.csv`);
+  zip/PDF/images are 415 whatever their name.
+- **Storage.** The original file is stored privately with B-09's object store and an `attachments` row
+  (`text/csv`, owner `opening_stock_import`) — the generic attachment upload still refuses CSV. Visible to the
+  uploader, or a holder of `stock.import.preview` with every location, who also has `attachments.view`.
+- **Staging.** One immutable batch per upload (`opening_stock_import_batches`: reference `OSI-…`, file attachment,
+  name, SHA-256, size, uploader, time, template version, business date, expiry, status PREVIEWED/REJECTED, counts,
+  file issues) and one immutable row per line (`opening_stock_import_rows`: line number, status, source values as
+  uploaded, normalised values and resolved IDs, display snapshot, issues). A file that is not the template is kept as
+  REJECTED with its issues and no rows (empty, too large and non-CSV files store nothing). Idempotency-Key per uploader:
+  same key + same file replays the batch (also when concurrent), another file is 409. A corrected file is a new batch.
+- **Validation (server only; nothing corrected or guessed).** Required/length/control characters; brand by exact name
+  (case-insensitive), model by internal code within that brand, variant by code within that model, colour by name or
+  code; an unknown reference is ERROR, an existing but unverified/inactive one BLOCKED_UNVERIFIED_MAPPING (the real
+  launch brands are pending today, so their rows are blocked); location known, active and in the uploader's scope;
+  stock status one of RECEIVED_PENDING_PDI, QUALITY_HOLD, AVAILABLE, DISPLAY, REJECTED (OQ-47); received date not after
+  the business date (E-07 calendar), day-month-year gets a suggestion only; cost digits with ≤2 decimals. Chassis
+  (trimmed, upper-cased, as D-04/D-05) duplicates within the file, against vehicle units or on an open receipt draft
+  are ERROR (IMP-002); motor/battery/charger duplicates are WARNING while their uniqueness is unapproved (OQ-4). Missing
+  received date or cost are WARNING (E-07 age stays MISSING_ORIGIN until an opening date is approved; cost basis OQ-29).
+  Row status: ERROR > BLOCKED > WARNING > VALID; only VALID/WARNING rows could proceed.
+- **Non-mutating.** Upload writes only the attachment row, the batch, its rows and audit events
+  (`attachment.uploaded`, `opening_stock_import.previewed`). No vehicle unit, receipt, movement, balance, catalogue or
+  supplier change (tested by table digests). No commit route exists; `commitAvailable` is always false.
+- **Expiry.** `expires_at` = upload + `IMPORT_PREVIEW_TTL` (default 7 days); afterwards the batch is history only.
+  Nothing is deleted (retention of staged rows/files is OQ-48).
+- **G-07 contract.** G-07 consumes a non-expired PREVIEWED batch by ID and must: re-validate every row against the
+  database at commit (catalogue, identifiers and scope may have changed), refuse ERROR/BLOCKED rows (all-or-nothing on
+  fatal errors, FR-014), use `normalised` IDs/values and `source` for provenance, use the batch SHA-256 + ID for
+  idempotency (IMP-003), record approved opening dates and add its own status transition (new migration).
+- **Limits (proposals):** `IMPORT_MAX_BYTES` 5 MiB, `IMPORT_MAX_ROWS` 5000.
+
+---
+
+## ADR-031 — Opening stock import commit and idempotency (G-07, backend)
+
+- **Status:** Accepted (backend). Production commits stay **blocked** until the owner decides OQ-47 (approved opening
+  statuses), grants `stock.import.approve` / `stock.import.commit` (RB-5) and a real client file passes preview and
+  physical-count approval (A-04, H-08). Nothing here creates or seeds stock.
+- **Two steps, two permissions (both sensitive, granted to no role).** `POST /opening-stock-imports/{id}/approval`
+  (`stock.import.approve`) records once, immutably, the signed physical count reference and date, that mappings and
+  duplicates were reviewed (both must be true) and `receivedDatesApproved` (the file's received dates are the agreed
+  opening-stock dates, LED-008). Only a non-expired PREVIEWED OS-IMPORT-1 batch whose every line is VALID can be
+  approved. `POST /opening-stock-imports/{id}/commit` (`stock.import.commit`, `Idempotency-Key`) commits it.
+  `stock.import.preview` grants neither. Batch, rows and commit are readable with any of the three permissions.
+- **Never trust the preview.** The commit re-reads the stored file (attachment owned by the batch; SHA-256, size,
+  template version, identical lines and values to the staged rows) and, inside one transaction, locks the batch row
+  (its own `FOR UPDATE` statement, so a waiting request sees the winner's commit), share-locks the referenced brands,
+  models, variants, colours, locations and suppliers, and re-runs the G-06 validation against the current database
+  with the committer's location scope. A line is committed only if it is VALID now, could proceed at preview, still
+  resolves to the same brand/model/variant/location/chassis/status, has an approved opening status and a cost above
+  zero. **Warnings are not accepted** (no approved rule, OQ-49) — such previews cannot even be approved. Any refused
+  line → 422 `IMPORT_ROWS_BLOCKED` (details `rows[line].field`), nothing written, batch unchanged; unmatched rows stay
+  in the preview for correction (a corrected file is a new batch).
+- **All or nothing, once.** One transaction: commit row (`opening_stock_import_commits`, `OSC-…`, unique per batch and
+  per committer+key), then per line the vehicle unit, its REGISTERED history entry, its `OPENING_BALANCE` movement and
+  the audit events, then `opening_stock_import.committed`. The database enforces at COMMIT that units = batch rows =
+  `units_created`, that every unit has its entry movement (LED-003), that an opening-stock unit exists only with its
+  batch's commit and matches its staged row, and that a row becomes at most one unit. Approvals, commits, units,
+  movements and history are immutable. Any failure rolls everything back and the same request can be retried.
+- **Batch state.** The staged `status` stays PREVIEWED/REJECTED (immutable). The lifecycle is derived: approved when an
+  approval row exists, COMMITTED when the commit row exists — unique and immutable, so no API returns a committed batch
+  to an eligible state. The batch API adds `approval` and `commit`; `commitAvailable` stays false for the G-06 screens.
+- **Idempotency.** Same user + same key + same batch after success → 200, `replayed: true`, `Idempotent-Replayed: true`
+  (also for concurrent duplicates and a lost response). Same key for another batch → 409 `IDEMPOTENCY_KEY_REUSED`. A
+  batch committed by anyone else → 409 `IMPORT_ALREADY_COMMITTED` (with its OSC reference). Approval repeated
+  identically by its approver → 200 replay; any other approval → 409 `IMPORT_ALREADY_APPROVED`.
+- **Provenance (IMP-003, IMP-005).** `vehicle_units.source_type = 'OPENING_STOCK'` with `opening_stock_batch_id` +
+  `opening_stock_row_number` (FK to the staged row: source values as uploaded, normalised values, resolved IDs; the
+  batch holds file attachment, name, SHA-256, template version, uploader and upload time; the commit holds committer,
+  time and approval). No PO/GRN is invented (those columns stay NULL); a supplier is linked only when the file named an
+  existing one. Cost = the file's acquisition cost (cost basis still OQ-29). Colour stays on the staged row (vehicle
+  units have no colour column).
+- **Ledger (E-01).** New movement type `OPENING_BALANCE` (vehicle only, 0 → 1, none → the opening status, at the
+  unit's location, source `OPENING_STOCK` = batch ID + OSI reference), recorded by `stock.RecordOpeningBalance` in the
+  same ledger and triggers; it must be the unit's first movement, from its own batch. E-06 treats it as an entry
+  movement like RECEIPT. The DB allows the five in-stock statuses; which of them a commit accepts is configuration
+  `OPENING_STOCK_APPROVED_STATUSES` (default empty → 409 `OPENING_STATUSES_NOT_APPROVED` for every commit).
+- **E-07.** Unchanged semantics: an opening-stock unit is AGED from its received date only when its batch approval has
+  `receivedDatesApproved = true`; otherwise MISSING_ORIGIN / OPENING_NOT_APPROVED (no age, never zero).
+- **Rollback.** Migration 000024's down refuses once any approval, commit, opening-stock unit or OPENING_BALANCE
+  movement exists; it never deletes preview data.
+
+---
+
+## ADR-032 — Opening stock reconciliation preflight (H-08, readiness only)
+
+- **Status:** Accepted (technical, read only). H-08 itself is **not complete**: the physical-count format and
+  sign-off, the actual client file, OQ-47, OQ-49, A-04 and the RB-5 grants are pending (OQ-50). Nothing here imports,
+  approves or commits stock, and no production commit is enabled.
+- **Route.** `GET /api/v1/opening-stock-imports/{id}/preflight`, readable with any of `stock.import.preview`,
+  `stock.import.approve`, `stock.import.commit` (no new permission, no grant, no migration). Same visibility as the
+  batch (uploader, or every location); rows are validated with the caller's location scope.
+- **Reuse, not duplication.** It runs exactly the G-07 commit checks — stored file re-read (SHA-256, size, template,
+  identical staged lines: `sameSource`), `Validate` against the current database, `rowGate` — but reads through one
+  READ ONLY, REPEATABLE READ transaction without row locks (`PreflightSnapshot`), writes no audit event and never
+  calls approval or commit. A write inside it fails with SQLSTATE 25006 (tested). G-06/G-07 code and rules unchanged.
+- **Categories (row).** BLOCKING_ERROR (error now, cost not positive, or status excluded by a configured list) >
+  UNVERIFIED (catalogue entry not verified/active) > MANUAL_RECONCILIATION (result differs from the stored preview:
+  CHANGED_SINCE_PREVIEW, or not eligible at preview but valid now) > WARNING (never accepted, OQ-49) > VALID.
+  `changedSincePreview` flags any row whose status/resolution changed since the upload. While
+  `OPENING_STOCK_APPROVED_STATUSES` is empty the status gate is reported once as a batch blocker (OQ-47), not on
+  every row.
+- **Quantities.** Rows per location × brand × model × variant × status, exactly as uploaded: imported (file) and
+  valid today. `physicalCount` and `difference` are always null: the system holds no counted quantities, and their
+  format (per chassis list or per group count), storage and sign-off are an H-08 decision (OQ-50). The G-07 approval's
+  count reference/date is shown as REFERENCE_ONLY.
+- **Blockers.** ALREADY_COMMITTED, BATCH_REJECTED, TEMPLATE_NOT_SUPPORTED, PREVIEW_EXPIRED (OQ-48), SOURCE_INVALID,
+  ROWS_NOT_VALID (OQ-49), APPROVAL_NOT_RECORDED (OQ-49), OPENING_STATUSES_NOT_APPROVED (OQ-47),
+  PHYSICAL_COUNT_QUANTITIES_NOT_RECORDED (H-08) — each names the decision it waits for; none is decided here.
+- **UI.** `/inventory/opening-stock/:batchId/preflight` (link from the preview): read-only statement, integrity
+  checks, blockers, category tiles, imported vs physical count, exceptions with filter and a CSV download built from
+  the server's answer (formula-like cells prefixed with `'`). No approve or commit action.
+
+---
+
 ## Open questions (need client / accountant sign-off)
 
 | # | Question | Blocks |
@@ -587,7 +1063,7 @@ the server-side session (B-07) and intersect it with any client-supplied `brandI
 | OQ-4 | Are motor / battery / charger serials mandatory, and is battery-swap history needed (Architecture §12.3, INV-003/004)? Are motor/battery/charger serials unique — globally, per brand or per variant — and who may approve a documented exception (INV-003)? D-05 enforces chassis only. | D-04, D-05 |
 | OQ-5 | Deployment provider, API host, DB region, backup RPO/RTO (Architecture §12). | H-06, H-10 |
 | ~~OQ-6~~ | Session strategy — **resolved 2026-10-12**: local accounts + server-side sessions in an HttpOnly cookie (ADR-008). Session lifetimes (2h idle / 12h absolute) and the password policy are proposals the owner may change via config. | — |
-| OQ-8 | Registry cycle D-08 (vehicle list/detail UI) ↔ E-02 (stock movement timeline UI): which goes first, or should D-08 only link to the timeline once E-02 exists? | D-08, E-02 |
+| ~~OQ-8~~ | Registry cycle D-08 (vehicle list/detail UI) ↔ E-02 (stock movement timeline UI) — **resolved 2026-11-12 (ADR-026)**: D-08 first with a read-only per-unit movement route and detail history; E-02 afterwards owns the cross-unit timeline and shared component. Registry dependencies unchanged. | — |
 | OQ-9 | Attachment limits: accepted types (proposal JPEG, PNG, WebP, PDF) and per-file size (proposal 10 MB). Configurable size; type list in code + DB CHECK. | B-09 (defaults only) |
 | OQ-10 | Production attachment storage: S3-compatible provider/bucket, region, encryption, retention. Until then only the local private-directory driver exists. | H-06, deploy |
 | OQ-11 | Value set for `models.vehicle_type` (e.g. scooter / motorcycle classes) — free upper-case identifier until confirmed. | C-02, C-05 |
@@ -603,17 +1079,31 @@ the server-side session (B-07) and intersect it with any client-supplied `brandI
 | OQ-21 | Purchase order approvals: who approves (owner only?), may the creator approve their own PO in a small team (D-02 never allows it), what is the approval threshold, and does a supplier's first PO always need approval (D-02 default: yes)? Until signed off, no threshold is set and every PO needs an approver. | D-02, RB-5, PO-001 |
 | OQ-22 | PO number format: D-02 uses `PO-000001` from one sequence (gaps possible). Is a prefix per financial year/location wanted? Not a tax document number. | D-02 |
 | OQ-23 | Price variance tolerance for PO lines and supplier bills (PO-007): D-02 warns on any difference from the catalogue cost snapshot; tolerance and any approval requirement are not configured. | D-02, D-03 |
-| OQ-24 | Do purchase orders need a delivery location (location scope, B-07)? D-02 has none. | D-02, D-03 |
-| OQ-25 | Goods receipt document types: `DELIVERY_CHALLAN`, `SUPPLIER_INVOICE`, `PHOTO`, `OTHER` (D-03 proposal). Which are required before posting? | D-03, D-07 |
+| OQ-24 | Do purchase orders need a delivery location (location scope, B-07)? D-02 has none. D-07: the poster states the receiving location at posting (required, in scope); a PO delivery location is still open. | D-02, D-03, D-07 |
+| OQ-25 | Goods receipt document types: `DELIVERY_CHALLAN`, `SUPPLIER_INVOICE`, `PHOTO`, `OTHER` (D-03 proposal). Which are required before posting? D-07 requires none until this is decided. | D-03, D-07 |
 | OQ-26 | Chassis/frame normalisation: D-03 trims and upper-cases only. Which separators (spaces, `-`, `/`) may be ignored when comparing (INV-002 "permitted separators"), per brand? | D-03, D-04, D-05 |
-| OQ-27 | Over-receipt: D-03 counts the *received* quantity (accepted + rejected) against the PO and lets any holder of `goods_receipts.over_receipt` authorise it, including on their own draft. Should rejected units count, and who may authorise (owner only, maker-checker)? | D-03, D-07, RB-5, PO-003 |
+| OQ-27 | Over-receipt: D-03 counts the *received* quantity (accepted + rejected) against the PO and lets any holder of `goods_receipts.over_receipt` authorise it, including on their own draft. Should rejected units count, and who may authorise (owner only, maker-checker)? D-07 posts on the same basis (received quantity added to the PO line). | D-03, D-07, RB-5, PO-003 |
 | OQ-28 | Internal vehicle unit number: D-04 uses `MAE-VEH-000001…` after the design specification example (`MAE-VEH-00042`). Confirm prefix, digits and whether it restarts per year or location. | D-04, D-09 |
 | OQ-29 | Vehicle unit cost basis (REP-003): D-04 records the PO line's agreed unit cost at registration. Should it be the supplier bill amount, include freight/landed costs, and who may see it (`vehicle_units.cost.view`)? | D-04, D-07, E-07, G-02, RB-5 |
 | OQ-30 | Batteries: one `battery_serial` per unit (as captured on receipts). Do any models carry several packs or swappable packs needing component history (INV-004, architecture "battery_units")? | D-04, D-05, D-06 |
-| OQ-31 | PDI dispositions (E-01 implements only the diagram's edges): may a failed PDI go straight from RECEIVED_PENDING_PDI to REJECTED (INV-008 says "quality hold or rejected"; the diagram only shows QUALITY_HOLD → REJECTED)? Can a QUALITY_HOLD unit be re-inspected and released to AVAILABLE? Is REJECTED final, and what follows it (RETURNED_TO_SUPPLIER)? | D-06, E-01 |
+| OQ-31 | PDI dispositions (E-01 implements only the diagram's edges): may a failed PDI go straight from RECEIVED_PENDING_PDI to REJECTED (INV-008 says "quality hold or rejected"; the diagram only shows QUALITY_HOLD → REJECTED)? Can a QUALITY_HOLD unit be re-inspected and released to AVAILABLE? Is REJECTED final, and what follows it (RETURNED_TO_SUPPLIER)? **Still open after D-06:** D-06 refuses both undecided paths (409 `INVALID_STATE`, audited DENIED; ADR-024). | D-06, E-01 |
 | OQ-32 | Location transfers: who may move a unit between locations, with what approval (System Architecture §12 item 4)? E-01 records locations on every movement but has no transfer movement. | E-01, later |
 | OQ-33 | Stock movement corrections (LED-002): which mistakes may be corrected by a reversal movement, by whom, with what approval? Until then no reversal type exists. | E-01, E-05 |
 | OQ-34 | Units of measure for spare parts/accessories: is there an approved list (e.g. PCS, SET, PAIR, L, M) and may an item's unit change once stock exists? E-03 accepts any 1–10 character code. | E-03, E-04 |
 | OQ-35 | SKU code corrections and reactivation: may a mistyped SKU code be corrected (E-03 fixes it at creation; the workaround is archive + new SKU), and may an archived SKU or category be reactivated, by whom? | E-03 |
 | OQ-36 | Part cost and selling price (PRD "Spare/accessory item"): where are they recorded and approved (price lists as for vehicles, C-04?), and is batch/lot tracking needed besides quantity and serial? | E-03, E-04, later |
+| OQ-37 | Parts issues and receipts: is there an approved list of issue/consumption reasons (E-04 takes free text, required), and may parts be received from anything other than a supplier delivery (customer returns, transfers, opening stock — G-07)? | E-04, E-05, G-07 |
+| OQ-38 | Serial-tracked parts: what identifies a piece (format, uniqueness, who registers it) and how are pieces received/issued? Until decided, E-04 refuses stock movements for SERIAL SKUs. | E-04 |
+| OQ-39 | Vehicle count discrepancies: when a counted unit is missing (or a unit is found that is recorded elsewhere), what happens — investigation status, write-off/loss movement, transfer — who approves it, and may a unit be counted at a location other than its recorded one? E-05 records the finding only and changes no unit. | E-05, E-01, OQ-32, OQ-33 |
+| OQ-40 | Stock adjustment approval policy: is there a value/quantity threshold below which no approval is needed (LED-005), who approves (owner only? inventory manager?), may the owner self-approve in a small team, should counters see the expected quantity (blind counts), and should count numbers restart per year/location? E-05: every count needs an approver who took no part in it; numbers `SC-000001…`. | E-05, A-05, RB-5 |
+| OQ-41 | PDI checklist policy: which inspection items does the client require (per brand/model?), is a NOT_APPLICABLE outcome allowed and for which items, must HOLD/REJECT always carry photo/document evidence (D-06 reads INV-008 "issue notes and evidence" as yes), may PASS be recorded without a photo, who may record PDI and decide holds/rejections (maker-checker?), and should inspection numbers restart per year/location? D-06: no item seeded, PASS refused until an item applies, every applicable item must be answered PASS/FAIL, HOLD/REJECT need notes + ≥ 1 attachment, numbers `PDI-000001…`. | D-06, A-05, RB-5 |
 | OQ-7 | Are invoices legally issued by this app or by external accounting software? | F-10 |
+| OQ-42 | **Owner decision (audit H-1, 2026-11-16).** Brand activation checks `warranty_terms` and `identifier_rules` are permanently pending and no registry task builds them, so no brand can be activated through the product and no real purchase order can be created. Which task should build approved per-brand warranty terms and identifier rules (new task, or C-06/D-05 scope extension)? Not part of E-06. | A-03, C-05, D-02 (real use) |
+| OQ-43 | **Owner decision (audit M-1, 2026-11-16).** Goods receipt drafts/posting do not re-check that the brand/model/variant is still operational (ADR-012 says D-03 must; BR-008). Should receiving against an already-approved PO be refused after a brand is archived or its authorisation revoked, or allowed? Not part of E-06. | D-03, D-07 |
+| OQ-45 | **Stock ageing (E-07).** (a) Approve the ageing bands: version 1 is LED-008's recommended 0–30 / 31–60 / 61–90 / >90 days, recorded PROPOSED — confirm or replace (via `POST /stock-ageing/band-sets`), and approve (someone other than the proposer). (b) Confirm the business time zone ages are counted in (default `Asia/Kolkata`). (c) Is "accepted GRN date" the goods' received date on the posted receipt (used now) or the posting date? | E-07, G-02 |
+| OQ-46 | **Stock ageing after sale (E-07 → F-07).** When units can be sold/delivered, should their age stop at the sale/delivery date, and should sold/delivered units be excluded from stock ageing reports (REP-001)? E-07 ages every unit it lists. | F-07, G-02 |
+| OQ-47 | **Opening stock (G-06).** Which statuses may opening stock arrive in? G-06 accepts RECEIVED_PENDING_PDI, QUALITY_HOLD, AVAILABLE, DISPLAY, REJECTED (the in-stock statuses the ledger can hold) and refuses reserved/sold/delivered/service/return statuses. Must opening units go through PDI again before sale? | G-06, G-07, H-08 |
+| OQ-48 | **Opening stock import (G-06).** (a) Confirm the OS-IMPORT-1 columns (A-04) and whether XLSX upload is required (needs an approved parser dependency). (b) Approve the limits (5 MiB, 5000 rows) and preview lifetime (7 days). (c) Retention: may staged previews and their files be purged after expiry, and after how long? | A-04, G-06, G-07 |
+| OQ-49 | **Opening stock commit (G-07).** (a) May any preview warning be accepted at commit (missing received date or cost, possible duplicate motor/battery/charger serial)? G-07 accepts none: such lines must be corrected first. (b) Who may approve (physical-count sign-off) and commit opening stock, and must they be different people from the uploader / each other? G-07 enforces only the separate permissions, granted to no role. (c) Which opening statuses are approved (sets `OPENING_STOCK_APPROVED_STATUSES`, see OQ-47)? | A-04, G-07, H-08 |
+| OQ-44 | **Owner decision (audit M-4, 2026-11-16).** There is no audit-log viewer and no registry task for one (B-08 prompt refers to an "audit-list task"); `audit.events.view` exists unused. Should a task be added? Not part of E-06. | B-08, H-04 |
+| OQ-50 | **H-08 opening stock physical reconciliation.** (a) The actual opening-stock source file(s) from the client (no real data exists in the system; fixtures are placeholders). (b) The physical count: format (chassis-level list or counts per location/model/variant/status), who counts, who signs, and where the signed count is stored so it can be compared (the preflight shows "Not recorded" until then). (c) How a physical-count discrepancy is resolved and signed off (corrected file only, or an approved correction movement — none exists, OQ-33/OQ-39). (d) Whether H-08 sign-off is a separate step from the G-07 approval (OQ-49b). | H-08, G-07, A-04 |

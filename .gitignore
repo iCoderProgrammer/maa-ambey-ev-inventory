@@ -23,6 +23,7 @@ ui/dist/
 ui/coverage/
 ui/test-results/
 ui/playwright-report/
+ui/playwright-results.json
 *.tsbuildinfo
 
 # Editors / OS

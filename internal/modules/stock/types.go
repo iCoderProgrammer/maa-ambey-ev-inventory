@@ -29,6 +29,9 @@ const (
 	TypeReject      = "REJECT"       // QUALITY_HOLD -> REJECTED (caller: PDI, D-06)
 	TypeDisplayOn   = "DISPLAY_ON"   // AVAILABLE -> DISPLAY (API)
 	TypeDisplayOff  = "DISPLAY_OFF"  // DISPLAY -> AVAILABLE (API)
+	// TypeOpeningBalance: an opening-stock unit enters the ledger (G-07): none ->
+	// its opening status, 0 -> 1, sourced from its import batch.
+	TypeOpeningBalance = "OPENING_BALANCE"
 )
 
 // Transition is one approved lifecycle edge (System Architecture §6).
@@ -51,7 +54,20 @@ const ReceivedStatus = "RECEIVED_PENDING_PDI"
 const (
 	SourceGoodsReceipt = "GOODS_RECEIPT"
 	SourceStaffAction  = "STAFF_ACTION"
+	// SourcePDIInspection: a PDI movement recorded by an inspection (D-06).
+	SourcePDIInspection = "PDI_INSPECTION"
+	// SourceOpeningStock: an OPENING_BALANCE from a committed opening-stock import batch (G-07).
+	SourceOpeningStock = "OPENING_STOCK"
 )
+
+// MoveSource names the record a vehicle movement comes from. Only PDI
+// inspections (D-06) use it, for PDI_PASS, QUALITY_HOLD and REJECT; without a
+// source the movement is a STAFF_ACTION.
+type MoveSource struct {
+	Type      string // SourcePDIInspection
+	ID        string // the inspection's ID
+	Reference string // the inspection's number
+}
 
 // ItemVehicleUnit is the only item type until spare parts exist (E-03).
 const ItemVehicleUnit = "VEHICLE_UNIT"
@@ -68,7 +84,7 @@ type Movement struct {
 	ToStatus        string    `json:"toStatus" example:"DISPLAY"`
 	FromLocationID  *string   `json:"fromLocationId" extensions:"x-nullable"`
 	ToLocationID    *string   `json:"toLocationId" extensions:"x-nullable"`
-	SourceType      string    `json:"sourceType" example:"STAFF_ACTION" enums:"GOODS_RECEIPT,STAFF_ACTION"`
+	SourceType      string    `json:"sourceType" example:"STAFF_ACTION" enums:"GOODS_RECEIPT,STAFF_ACTION,PDI_INSPECTION"`
 	SourceID        *string   `json:"sourceId" extensions:"x-nullable"`
 	SourceReference *string   `json:"sourceReference" extensions:"x-nullable" example:"GRN-000001"`
 	ActorID         string    `json:"actorId"`
@@ -102,6 +118,8 @@ type MoveRequest struct {
 	IdempotencyKey string
 	Note           *string
 	RequestID      string
+	// Source, when set, names the record the movement comes from (see MoveSource).
+	Source *MoveSource
 }
 
 // FieldProblem is one invalid input field.

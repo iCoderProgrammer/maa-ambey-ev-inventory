@@ -50,17 +50,17 @@ acceptance criteria. Each must be verified when started; until then all tasks st
 | D-03 | Goods receipt draft workflow | P0 | D-02, B-09, C-01 | COMPLETE |
 | D-04 | Vehicle unit registry | P0 | C-01, B-05 | COMPLETE (API + typed client/hooks; screen is D-08) |
 | D-05 | Duplicate vehicle identifier controls | P0 | D-04 | IN PROGRESS — backend + frontend phases complete; live posting conflict pending D-07 |
-| D-06 | PDI checklist and disposition | P0 | D-04, B-09, B-07, B-08 | NOT STARTED |
-| D-07 | Atomic receipt posting transaction | P0 | D-03, D-04, D-05, D-06, E-01 | NOT STARTED |
-| D-08 | Vehicle list and detail UI | P0 | D-04, D-05, D-06, E-02 | NOT STARTED |
+| D-06 | PDI checklist and disposition | P0 | D-04, B-09, B-07, B-08 | COMPLETE (mechanism; checklist content/policy OQ-41, OQ-31 paths, grants RB-5 pending) |
+| D-07 | Atomic receipt posting transaction | P0 | D-03, D-04, D-05, D-06, E-01 | COMPLETE — backend (`2a70a65`) + frontend (uncommitted); OQ-24/25/27, RB-5 pending |
+| D-08 | Vehicle list and detail UI | P0 | D-04, D-05, D-06, E-02 | COMPLETE — backend `1b3b2ad` + frontend (separate commit); OQ-8 resolved (ADR-026); RB-5 pending |
 | D-09 | QR/barcode lookup and print | P0 | D-04, D-08, B-07 | NOT STARTED |
 | E-01 | Append-only stock movement API | P0 | D-04, B-08 | COMPLETE (backend + typed client/hooks; no screen, timeline is E-02) |
-| E-02 | Stock movement timeline UI | P0 | E-01, D-08 | NOT STARTED |
-| E-03 | Spare/accessory SKU master | P0 | B-05, D-01, B-07 | IN PROGRESS — backend phase COMPLETE; frontend phase not started |
-| E-04 | Parts receipts and issues | P0 | E-03, E-01, D-01 | NOT STARTED |
-| E-05 | Stock count and adjustment approval | P0 | E-01, B-07, B-08 | NOT STARTED |
-| E-06 | Ledger reconciliation job/report | P0 | E-01, D-04, E-04 | NOT STARTED |
-| E-07 | Stock ageing calculations | P0 | D-04, D-07 | NOT STARTED |
+| E-02 | Stock movement timeline UI | P0 | E-01, D-08 | COMPLETE — backend `2b06c7e` + frontend (uncommitted); ADR-027; RB-5 pending |
+| E-03 | Spare/accessory SKU master | P0 | B-05, D-01, B-07 | COMPLETE |
+| E-04 | Parts receipts and issues | P0 | E-03, E-01, D-01 | COMPLETE |
+| E-05 | Stock count and adjustment approval | P0 | E-01, B-07, B-08 | COMPLETE (mechanism; threshold/approver OQ-40, vehicle discrepancies OQ-39, grants RB-5 pending) |
+| E-06 | Ledger reconciliation job/report | P0 | E-01, D-04, E-04 | COMPLETE (2026-11-16; uncommitted) — read-only report, ADR-028; grant of `stock.reconciliation.view` pending (RB-5) |
+| E-07 | Stock ageing calculations | P0 | D-04, D-07 | INCOMPLETE (2026-11-16; uncommitted) — GRN-received vehicle stock done and verified end to end (ADR-029); opening-stock origin BLOCKED until G-06/G-07 create opening stock; bands PROPOSED (OQ-45) |
 | F-01 | Customer master | P0 | B-06, B-07, B-08 | NOT STARTED |
 | F-02 | Quotation builder and price snapshot | P0 | C-04, F-01, D-04, B-07 | NOT STARTED |
 | F-03 | Discount approval workflow | P0 | B-07, B-08, F-02 | NOT STARTED |
@@ -77,8 +77,8 @@ acceptance criteria. Each must be verified when started; until then all tasks st
 | G-03 | Sales and collections reports | P0 | F-07, F-08, F-10 | NOT STARTED |
 | G-04 | Pending procurement/PDI/reservation queues | P0 | D-02, D-03, D-06, F-04, F-05 | NOT STARTED |
 | G-05 | CSV/XLSX export framework | P0 | B-07, B-08, G-02, G-03 | NOT STARTED |
-| G-06 | Opening stock import preview | P0 | C-01, D-04, E-03, B-09 | NOT STARTED |
-| G-07 | Opening stock import commit and idempotency | P0 | G-06, D-04, E-01, B-08 | NOT STARTED |
+| G-06 | Opening stock import preview | P0 | C-01, D-04, E-03, B-09 | COMPLETE (2026-11-16; uncommitted) — preview only, ADR-030; A-04/OQ-47/OQ-48 and grant (RB-5) pending |
+| G-07 | Opening stock import commit and idempotency | P0 | G-06, D-04, E-01, B-08 | INCOMPLETE (2026-11-16; uncommitted) — backend + frontend implemented and browser-tested; 1 D-08 contract test fails on a backend OpenAPI annotation defect (reported, not fixed: backend edits not allowed in the frontend task); production commit blocked by OQ-47/OQ-49, grants (RB-5), A-04/H-08 |
 | H-01 | Unit and integration test suite | P0 | Relevant feature tasks implemented | NOT STARTED |
 | H-02 | End-to-end critical workflows | P0 | D-07, D-06, F-04, F-07, F-09 | NOT STARTED |
 | H-03 | Concurrency and idempotency tests | P0 | D-07, F-04, F-05, F-07, G-07 | NOT STARTED |
@@ -86,7 +86,7 @@ acceptance criteria. Each must be verified when started; until then all tasks st
 | H-05 | Performance checks and indexes | P0 | Core list/search/report endpoints implemented | NOT STARTED |
 | H-06 | Backup and restore drill | P0 | B-05, production-like environment | NOT STARTED |
 | H-07 | Staging/UAT and defect triage | P0 | All P0 feature tasks | NOT STARTED |
-| H-08 | Opening data import and physical reconciliation | P0 | G-06, G-07, D-04, E-06 | NOT STARTED |
+| H-08 | Opening data import and physical reconciliation | P0 | G-06, G-07, D-04, E-06 | INCOMPLETE (2026-11-17; uncommitted) — readiness + read-only reconciliation preflight done (ADR-032); real file, physical count format/sign-off (OQ-50), OQ-47, OQ-49, A-04, RB-5 pending |
 | H-09 | Training documentation and runbooks | P0 | Stable workflows | NOT STARTED |
 | H-10 | Production rollout and smoke test | P0 | H-04, H-05, H-06, H-07, H-08 | NOT STARTED |
 
@@ -2598,7 +2598,7 @@ movement timeline is E-02. D-06 not started (needs the PDI checklist and OQ-31).
 
 ### E-03 — Spare/accessory SKU master
 
-- **Status:** IN PROGRESS — backend phase COMPLETE (2026-10-27); frontend phase not started.
+- **Status:** COMPLETE — backend phase (`78aa5e0`) and frontend phase with browser test (2026-10-27).
 - **Started:** 2026-10-27
 - **Prompt file:** prompt-pack/Maa_Ambey_Claude_Code_Task_Prompts/04_Inventory_Stock/E_03_spare-accessory-sku-master.md
 - Git at start: `dev` at `21a28c0` (local ahead of `origin/dev` = `2d2c2a5` by 2), clean tree.
@@ -2653,8 +2653,978 @@ Result: NOT APPLICABLE in this phase (no UI yet).
 - No stock, balance or movement for parts yet (E-04); `stock_movements.item_type` stays `VEHICLE_UNIT`.
 - Shared dev DB still version 12 (needs 13–16); not migrated.
 
+#### Frontend phase (2026-10-27; base `582b618`)
+- **Stage 1/3 — UI + integration:** `ui/src/features/parts/` — SKU list (search, status, category, tracking, supplier
+  and brand filters; paging), detail (suppliers with ended history, compatibility as staff-entered metadata), SKU editor
+  (code and tracking mode read-only on edit; UOM format only, OQ-34; reorder precision by mode; suppliers only with
+  `suppliers.view`, compatibility only with `catalogue.view`; only changed fields sent), archive dialogs with required
+  reason, categories page (create/edit/archive; refusal with active SKUs shown). Routes `/inventory/parts`,
+  `/inventory/parts/categories`, `/inventory/parts/:itemId`; nav item live with `stock_items.view`. Real API only; no
+  mock adapter in the production path; no stock, movement, price or reactivation call.
+- **Stage 4 — Browser:** PASS. Isolated stack (DB :5474 at 16, API :8097, Vite :5184). `e2e/parts.e2e.ts` 6 passed;
+  full Playwright 74 passed / 9 skipped / 1 failed (attachments expired-link check: API first started without the
+  documented `ATTACHMENT_LINK_TTL=30s`; with it, attachments + parts 13 passed, 1 skipped). Step-by-step run in the
+  user's Chrome found one defect — the edit dialog showed stored supplier/brand/model as empty while their options
+  loaded — fixed (selects re-attach after loading) with a regression test.
+- **Checks:** Prettier, ESLint, tsc, build PASS; Vitest 28 files / 268 tests; `make ci` exit 0 (earlier attempts: one
+  Vitest timeout under load — editor tests now 15 s budget; one unexplained Go integration failure that did not repeat).
+  golangci-lint not installed. Evidence: `docs/evidence/E-03/frontend-verification.txt`.
+- **Pending:** OQ-34 units, OQ-35 code correction/reactivation, OQ-36 cost/price and batch/lot, RB-5 grants.
+
 #### Final status
-IN PROGRESS — E-03 backend phase complete, committed locally (not pushed). Frontend phase not started.
+COMPLETE — E-03 backend (`78aa5e0`) and frontend, committed locally (not pushed). E-04 not started.
+
+### E-04 — Parts receipts and issues
+
+- **Status:** COMPLETE (backend and frontend phases)
+- **Started:** 2026-10-27 · **Finished:** 2026-10-27
+- **Prompt file:** prompt-pack/Maa_Ambey_Claude_Code_Task_Prompts/04_Inventory_Stock/E_04_parts-receipts-and-issues.md
+- Git at start: `dev` at `3898301` = `origin/dev`, clean tree.
+
+#### Dependencies
+| Dependency | Verified status | Evidence |
+| --- | --- | --- |
+| E-03 | COMPLETE | `stock_items` (status, tracking_mode, uom); stockitems tests pass |
+| E-01 | COMPLETE | `stock_movements` ledger + apply trigger + per-actor idempotency; stock tests pass |
+| D-01 | COMPLETE | `suppliers` (ARCHIVED status); supplier tests pass |
+
+#### Acceptance criteria
+- [x] AC1 No negative stock: balance row locked and re-read in the transaction, new quantity computed in SQL,
+  `INSUFFICIENT_STOCK` otherwise; `CHECK (quantity >= 0)` and the movement quantity CHECK as final guards; parallel
+  issue tests (2 x 7 from 10; 8 x 1 from 1)
+- [x] AC2 Every posted receipt/issue is exactly one ledger movement (E-01 table, STOCK_ITEM rows); the balance changes
+  only through it and reconciles at commit
+- [x] AC3 Duplicate requests are safe: per-user key, request hash, replay; parallel same-key test (1 effect)
+- [x] AC4 Balance server-authoritative: no route sets it; client balance fields refused; database guard
+- [x] AC5 UOM must equal the SKU's (no conversion), QUANTITY tracking only, source reference/actor/reason validated
+- [ ] SERIAL-tracked parts not supported (refused, fail closed) until a serial register is approved (OQ-38)
+
+#### Stage 1 — UI
+Backend phase: NOT APPLICABLE (backend-only session by instruction).
+Frontend phase: COMPLETE — `PartsStockPanel` on the SKU detail page: Stock card (balances per location), Receive
+stock / Issue stock dialogs (RHF + Zod; location from the user's assigned locations, quantity as text up to 3
+decimals, unit read-only from the SKU, supplier + challan for receipts, reason for issues), history with
+location/type filters and pagination; loading/empty/error/permission/serial/archived states; responsive table/cards.
+
+#### Stage 2 — Backend
+Result: COMPLETE
+- Migration `000017_parts_stock_movements` (up/down): ledger extended to STOCK_ITEM rows (`stock_item_id`, `uom`,
+  `supplier_id`, `reason`; numeric quantities; PARTS_RECEIPT / PARTS_ISSUE; SUPPLIER_DELIVERY source) with every vehicle
+  rule kept for VEHICLE_UNIT rows; `stock_item_balances` with guard and commit-time reconciliation; apply trigger
+  parts branch; permissions `stock.parts.view/receive/issue` (no grants). Down refuses while parts movements exist.
+- `internal/modules/stock/parts.go` (new): `PostParts` (in-transaction), `ReplayParts`, store, service, routes
+  `GET /stock-items/{id}/balances`, `GET /stock-items/{id}/stock-movements`, `POST /stock-items/{id}/receipts`,
+  `POST /stock-items/{id}/issues`; audit `stock_item.received` / `stock_item.issued`; codes `INSUFFICIENT_STOCK`,
+  `TRACKING_NOT_SUPPORTED`. E-01 vehicle replay now refuses a key used by a parts movement.
+- Docs: ADR-022, OQ-37 (issue reasons, non-supplier receipts), OQ-38 (serial register); API_CONVENTIONS "Parts
+  receipts and issues (E-04)".
+- Checks: 12 new tests (29 in the stock package); Go 21 packages / 460 tests (270 top-level); migration up/down/up;
+  `make ci` exit 0 (Vitest 268); golangci-lint not installed. Evidence: `docs/evidence/E-04/verification.txt`.
+
+#### Stage 3 — API integration
+Result: COMPLETE (frontend phase) — no mock adapter; typed client `ui/src/features/parts/api/partsStock.ts` +
+TanStack Query hooks for `GET /stock-items/{id}/balances`, `GET /stock-items/{id}/stock-movements`,
+`POST /stock-items/{id}/receipts`, `POST /stock-items/{id}/issues` with `Idempotency-Key` (frozen action, same key
+for an unchanged retry, new key for changed values, retry:false). Success only after the validated server answer;
+balances/history refetched. Errors mapped: INSUFFICIENT_STOCK (form kept, balance refreshed), TRACKING_NOT_SUPPORTED,
+archived, key reused, 401/403/404, validation, uncertain (network/5xx → "Send again unchanged").
+Checks: Vitest 29 files / 286 tests (18 new in `parts-stock.test.tsx`); tsc, ESLint (0 warnings), Prettier, build;
+`make ci` exit 0 on an isolated database (migration 17); `git diff --check` clean.
+
+#### Stage 4 — Browser testing
+Result: COMPLETE (frontend phase) — isolated stack (PostgreSQL container, API :8096, Vite :5185; test-only grants).
+Playwright `parts-stock.e2e.ts` + `parts.e2e.ts`: 8 passed (desktop + Pixel 7): receive, decimal validation, double
+click = one receipt, issue, over-issue refused with form kept, lost response retried with the same key counted once,
+history filter, no edit/delete, refresh persistence, no sideways scroll, serial SKU without forms, viewer read-only,
+no-grant user Access denied, no console errors. Chrome (user's browser): receive 5 (9 → 14), issue 50 refused,
+issue 4 (14 → 10), no console errors. Evidence: `docs/evidence/E-04/frontend-verification.txt`.
+
+#### Files changed
+`migrations/000017_parts_stock_movements.{up,down}.sql`, `internal/modules/stock/{parts.go,ledger.go,service.go,http.go}`,
+`internal/modules/stock/{parts_integration_test.go,http_test.go}`, `internal/modules/access/policy.go`,
+`internal/httpx/response.go`, `docs/openapi/*`, `docs/{ARCHITECTURE_DECISIONS,API_CONVENTIONS}.md`,
+`ui/src/features/stock/stock.test.tsx` (contract test), this log, `docs/evidence/E-04/verification.txt`.
+Frontend phase: `ui/src/features/access/api/access.ts`, `ui/src/features/parts/{PartsPages.tsx,parts.test.tsx,
+parts-stock.test.tsx}`, `ui/src/features/parts/{api/partsStock.ts,hooks/usePartsStock.ts,lib/stockErrors.ts,
+components/PartsStockPanel.tsx}`, `ui/e2e/parts-stock.e2e.ts`, `docs/DEVELOPMENT_SETUP.md`,
+`docs/evidence/E-04/frontend-verification.txt`.
+
+#### Known issues / pending approvals
+- OQ-34 units (no conversion), OQ-36 cost/price and batch/lot, OQ-37 issue reasons and non-supplier receipts, OQ-38
+  serial register; RB-5 grants. Shared dev DB still version 12 (needs 13–17); not migrated.
+- No locations list API: forms offer the user's assigned locations only; a user with `locations.all` and no
+  assignment cannot submit (hint shown).
+- SERIAL-tracked parts: no receipt/issue until OQ-38 (AC unchecked by design, fail closed).
+
+#### Final status
+COMPLETE — E-04 backend (`98a5207`) and frontend, committed locally (not pushed). E-05 not started.
+
+### E-05 — Stock count and adjustment approval
+
+- **Status:** COMPLETE (mechanism; threshold/approver OQ-40, vehicle discrepancies OQ-39, grants RB-5 pending) —
+  backend phase COMPLETE (2026-10-27, `ab77cbe`); frontend phase committed in `893dd43` and verified 2026-11-11
+  (see "Frontend phase" below).
+- **Started:** 2026-10-27
+- **Prompt file:** prompt-pack/Maa_Ambey_Claude_Code_Task_Prompts/04_Inventory_Stock/E_05_stock-count-and-adjustment-approval.md
+- Git at start: `dev` at `43c250e` = `origin/dev` (E-04 frontend; `98a5207` E-04 backend in history), clean tree.
+
+#### Dependencies
+| Dependency | Verified status | Evidence |
+| --- | --- | --- |
+| E-01 | COMPLETE | `stock_movements` ledger, apply trigger, per-actor idempotency; stock tests pass |
+| B-07 | COMPLETE | `Require`/`Has`, `Scope`; `stock.adjustment.create/approve` in catalogue (000004), no grants |
+| B-08 | COMPLETE | `audit.Record` in the caller's transaction, DENIED outcome; audit tests pass |
+
+#### Acceptance criteria
+- [x] AC1 Creating, recording and submitting a count change no balance and write no movement
+- [x] AC2 Pending and rejected counts never create a movement (also checked by the database at commit)
+- [x] AC3 Authorised approval posts each parts adjustment atomically and exactly once (replay, concurrency, unique index)
+- [x] AC4 Unauthorised approvals and self-approval (creator, submitter, line recorder) fail; audited DENIED
+- [x] AC5 Server computes expected values and variance; permissions, location scope, transitions, versions and
+  stock-changed-since-count enforced; no negative stock
+- [x] AC6 E-01 vehicle and E-04 parts behaviour unchanged (suites pass; E-04 history contract kept)
+- [ ] Approval threshold, approver role, self-approval exceptions (OQ-40) and vehicle corrections (OQ-39) pending
+
+#### Stage 1 — UI
+Result: NOT APPLICABLE in this phase (backend-only session by instruction).
+
+#### Stage 2 — Backend
+Result: COMPLETE
+- Migration `000018_stock_counts` (up/down): `stock_counts`, `stock_count_lines` (guards, generated variance, reason
+  CHECK, no self-decision CHECK), ledger `COUNT_ADJUSTMENT` / `STOCK_COUNT`, one adjustment per SKU per count,
+  commit-time posting checks, permission `stock.adjustment.view` (no grants). Down refuses while counts exist.
+- `internal/modules/stock/counts.go`, `counts_service.go`, `counts_http.go` (new); routes `GET/POST /stock-counts`,
+  `GET /stock-counts/{id}`, `POST /stock-counts/{id}/lines|submit|approve|reject`; audit `stock_count.*` and
+  `stock_item.adjusted`; error code `STOCK_CHANGED_SINCE_COUNT`. E-04 parts history now filters to receipts/issues.
+- No threshold: `approval_policy` APPROVER_REQUIRED for every count; vehicle discrepancies recorded only.
+- Docs: ADR-023, OQ-39, OQ-40; API_CONVENTIONS "Stock counts and adjustment approval (E-05)"; OpenAPI regenerated.
+- Checks: 12 new tests (10 integration, 2 unit); Go 21 packages / 472 tests (282 top-level); concurrency tests
+  ×5; migration 18 down/up/down/up; `make ci` exit 0 (Vitest 286); golangci-lint not installed.
+  Evidence: `docs/evidence/E-05/backend-verification.txt`.
+
+#### Stage 3 — API integration
+Result: NOT APPLICABLE in this phase (frontend phase pending).
+
+#### Stage 4 — Browser testing
+Result: NOT APPLICABLE in this phase (no UI yet).
+
+#### Files changed
+`migrations/000018_stock_counts.{up,down}.sql`, `internal/modules/stock/{counts.go,counts_service.go,counts_http.go,
+counts_integration_test.go,http.go,http_test.go,parts.go,service.go}`, `internal/modules/access/policy.go`,
+`internal/httpx/response.go`, `docs/openapi/*`, `docs/{ARCHITECTURE_DECISIONS,API_CONVENTIONS}.md`, this log,
+`docs/evidence/E-05/backend-verification.txt`.
+
+#### Known issues / pending approvals
+- OQ-40 approval threshold/approver/self-approval/blind counts/numbering; OQ-39 vehicle discrepancy handling; RB-5
+  grants. No cancel of a draft/submitted count and no line removal (re-record instead).
+- Shared dev DB still version 12 (needs 13–18); not migrated.
+
+#### Final status (backend phase, 2026-10-27)
+IN PROGRESS — E-05 backend phase complete, committed locally (not pushed). Frontend phase not started.
+
+#### Frontend phase (committed `893dd43` "implement"; verified and remediated 2026-11-11)
+The frontend was committed without a log entry; this section records it from the commit and the source files.
+- **UI:** `ui/src/features/counts/` — `StockCountPages.tsx` (`/inventory/counts` list with location/status filters,
+  `/inventory/counts/approvals` queue, `/inventory/counts/:countId` detail), `components/CountDialogs.tsx` (start,
+  record line, submit, approve, reject), `api/stockCounts.ts` (Zod, decimal strings), `hooks/useStockCounts.ts`,
+  `lib/{countErrors,labels}.ts`; routes in `ui/src/app/routes.tsx`, nav gated by `stock.adjustment.view` in
+  `ui/src/app/navigation.ts`; permission codes in `ui/src/features/access/api/access.ts`. Loading, empty, error,
+  permission-denied, validation (reason for a difference), stale-version, stock-changed and unknown-outcome states.
+  Counters do not see the expected quantity; participants get no decision buttons; no cancel/delete/line removal.
+- **Integration:** production path uses only the typed client + TanStack Query against the E-05 routes; no mock.
+  Create/approve/reject send one `Idempotency-Key` per action (same key on "send again unchanged"); lines/submit carry
+  `version`. Success shown only after the server answer validates.
+- **Remediation 2026-11-11 (`ui/e2e/stock-counts.e2e.ts` only):** (1) ESLint
+  `no-unnecessary-type-assertion` line 59 — removed `as string` from `locations[0]?.id` (already `string`), added an
+  explicit `expect(locationId).toBeTruthy()`; (2) Prettier on that file; (3) spec defect found by the first real
+  run — `getByRole('button', { name: 'Approve' | 'Reject' })` substring-matched the header button
+  "Account: E2E Approver" → strict-mode failure; added `exact: true` (3 locators). No application code changed.
+  `docs/DEVELOPMENT_SETUP.md` gained the E-05 E2E grant note.
+- **Checks:** ESLint 0 problems; Prettier clean; tsc pass; Vitest 30 files / 302 tests (counts 16); Go with
+  PostgreSQL 21 packages / 472 tests; `make ci` exit 0 on a throwaway DB (migration 18). golangci-lint not installed.
+- **Browser:** isolated stack (DB :5497, API :8099, Vite :5186; test-only PROPOSED grants). Playwright
+  `stock-counts.e2e.ts` first run 2 failed (locator defect above), after fix 2 passed (desktop + Pixel 7); with
+  `parts-stock.e2e.ts` 4 passed. API probes: 403 without permission, 403 `SELF_APPROVAL_NOT_ALLOWED` (audited DENIED,
+  nothing posted), 409 `VERSION_CONFLICT` on a stale version, same-key replay 200 `Idempotent-Replayed: true` with one
+  adjustment, 409 `INVALID_STATE` for a new key on a decided count. DB: one `COUNT_ADJUSTMENT` per approved varied
+  SKU, none for submitted/rejected counts; every balance equals the ledger's last `quantity_after`. Chrome (user's
+  browser): approver queue → detail (8 / 10 / −2 PCS) → approve → balance 10 → 8; no console errors.
+  Evidence: `docs/evidence/E-05/frontend-verification.txt`.
+- **Limitations (documented, not implemented — no approved requirement defines them):** no cancel of a
+  draft/submitted count (reject instead) and no line removal (re-record); OQ-40 threshold/approver/self-approval/blind
+  counts/numbering; OQ-39 vehicle discrepancies recorded only; RB-5 grants. Shared dev DB still at 12, untouched.
+- **Repository issues (classified 2026-11-11):** unpushed `ab77cbe`, `893dd43` — environment/tooling (push needs the
+  user's go-ahead); shared dev DB at 12 vs 18 migrations — environment/tooling; golangci-lint missing —
+  environment/tooling; no production grants (RB-5) — pending client decision and deployment blocker; no reversal
+  movement (OQ-33), no location transfers (OQ-32), serial-tracked parts refused (OQ-38) — pending client decisions.
+  Code defects found: only the e2e locator/lint/format issues above (fixed). Documentation defects: this missing
+  frontend entry and the missing E-05 grant note in DEVELOPMENT_SETUP (fixed).
+
+#### Final status
+COMPLETE (mechanism) — backend (`ab77cbe`) and frontend (`893dd43`) verified 2026-11-11; remediation uncommitted at
+time of writing. Pending client decisions: OQ-39, OQ-40, RB-5. D-06 not started.
+
+### D-06 — PDI checklist and disposition
+
+- **Status:** COMPLETE (mechanism; checklist content/policy OQ-41, OQ-31 paths, grants RB-5 pending) — backend
+  (`e82572d`) and frontend phases, browser-tested 2026-11-11 on a throwaway stack with fixture units (posting is D-07).
+- **Started:** 2026-11-11
+- **Prompt file:** prompt-pack/Maa_Ambey_Claude_Code_Task_Prompts/03_Procurement_PDI/D_06_pdi-checklist-and-disposition.md
+- Git at start: `dev` at `2c6fd81` (E-05 remediation committed first at the user's choice), clean tree; local ahead of
+  `origin/dev` by 3 (`ab77cbe`, `893dd43`, `2c6fd81`).
+
+#### Dependencies
+| Dependency | Verified status | Evidence |
+| --- | --- | --- |
+| D-04 | COMPLETE | `vehicle_units` (status, version, brand, location; guard + ledger trigger), `RegisterFromReceiptUnit` only after POSTED receipt; vehicles tests pass |
+| B-07 | COMPLETE | `Require`/`RequireAny`/`Has`, `Scope.Allows`, `TestPermissionCatalogueMatchesDatabase` (passes with the 2 new keys) |
+| B-08 | COMPLETE | `audit.Record` in the caller's transaction, DENIED outcome; audit tests pass |
+| B-09 | COMPLETE | attachments metadata, link-once guard, `canSee` fail-closed per owner; attachment tests pass |
+| (used) E-01 | COMPLETE | `stock.MoveUnit` with PDI_PASS / QUALITY_HOLD / REJECT edges reserved for D-06 (ADR-020) |
+
+#### Acceptance criteria
+- [x] AC1 PDI decision is attributable: actor = session user, time = database clock, checklist outcomes, notes,
+  evidence and the movement are stored together; audit `pdi_inspection.recorded` + `vehicle_unit.moved`
+- [x] AC2 Failed/held units excluded from saleable search: QUALITY_HOLD/REJECTED never saleable;
+  `GET /vehicle-units?saleable=true` = AVAILABLE only; PDI responses carry `saleable`
+- [x] AC3 Attached evidence remains private: own unlinked uploads at the unit's location only, linked once; visible
+  only with `attachments.view` + `vehicle_units.view` in scope; metadata hidden without `attachments.view`
+- [x] AC4 Statuses are tested: PASS, HOLD, REJECT, refused edges (OQ-31), no inspection after AVAILABLE, no chassis
+- [x] AC5 Server-side validation, deny-by-default permissions, location scope, version + idempotency, concurrency
+- [ ] Checklist content, NOT_APPLICABLE, evidence policy, who may record (OQ-41) and the OQ-31 paths — client decisions
+
+#### Stage 1 — UI
+Result: NOT APPLICABLE in this phase (backend-only session by instruction; frontend phase follows).
+
+#### Stage 2 — Backend
+Result: COMPLETE
+- Migration `000019_pdi_inspections` (up/down): permissions `vehicle_units.pdi.record`,
+  `vehicle_units.pdi.checklist.manage` (no grants); `pdi_checklist_items` (data-driven, every-brand or per brand,
+  retire-only, nothing seeded); append-only `pdi_inspections` (PDI-000001, disposition, result, edge CHECK,
+  movement FK, actor/time, idempotency), `pdi_inspection_items`, `pdi_inspection_attachments`; commit-time guards
+  linking inspection ↔ movement, outcome brand, evidence owner/location, PASS outcomes, HOLD/REJECT evidence; ledger
+  source `PDI_INSPECTION` + `stock_movements_pdi_once`. Down refuses while PDI data exists.
+- Package `internal/modules/pdi` (types, validate, service, pgstore, http); `stock.MoveRequest.Source` (additive);
+  attachments `canSee` owner `pdi_inspection`; vehicles `IsSaleable` + `saleable` filter; error code
+  `PDI_CHECKLIST_NOT_CONFIGURED`; wiring in `cmd/api` and `internal/server`.
+- Routes: `GET/POST /pdi-checklist-items`, `POST /pdi-checklist-items/{id}/retire`, `GET/POST /vehicle-units/{id}/pdi`,
+  `GET /pdi-inspections/{id}`.
+- OQ-31 kept open: only the approved edges (PASS RECEIVED_PENDING_PDI→AVAILABLE, HOLD →QUALITY_HOLD, REJECT
+  QUALITY_HOLD→REJECTED); the rest 409 `INVALID_STATE`, audited DENIED. PASS needs ≥ 1 applicable checklist item
+  (409 `PDI_CHECKLIST_NOT_CONFIGURED`) and all outcomes PASS. PASS cannot make unposted stock saleable: units exist
+  only after receipt posting (D-07).
+- Docs: ADR-024, OQ-31 note, OQ-41 (new); API_CONVENTIONS "PDI checklist and disposition (D-06)" + vehicles `saleable`
+  + E-01 internal-caller note; OpenAPI regenerated.
+- Checks: gofmt, build, vet clean; Go with PostgreSQL all packages ok, 495 passing tests (pdi 16: 6 unit + 10
+  integration; Concurrency/Evidence also `-race -count=5`); `make ci` lint/typecheck/Go steps pass; Vitest: contract
+  test caught a `saleable` field on `VehicleUnit` (removed, filter kept), then two D-05 UI tests timed out under machine
+  load (load average 12–14); they pass alone and the full suite passes with `--maxWorkers=2` (302/302); `make build`
+  ok. golangci-lint not installed. Evidence: `docs/evidence/D-06/backend-verification.txt`.
+
+#### Stage 3 — API integration
+Result: NOT APPLICABLE in this phase (frontend phase pending). Contract for the frontend: API_CONVENTIONS D-06 section.
+
+#### Stage 4 — Browser testing
+Result: NOT APPLICABLE in this phase (no UI yet).
+
+#### Files changed
+`migrations/000019_pdi_inspections.{up,down}.sql`, `internal/modules/pdi/*` (new), `internal/modules/stock/{types,ledger}.go`,
+`internal/modules/access/policy.go`, `internal/modules/attachments/{service,cansee_test}.go`,
+`internal/modules/vehicles/{types,validate,pgstore,http}.go`, `internal/httpx/response.go`,
+`internal/server/{server,server_test}.go`, `cmd/api/main.go`, `docs/openapi/*`,
+`docs/{ARCHITECTURE_DECISIONS,API_CONVENTIONS}.md`, this log, `docs/evidence/D-06/backend-verification.txt`.
+
+#### Known issues / pending approvals
+- OQ-31, OQ-41, RB-5 (no grants; no checklist item, so no PASS until configured). No NOT_APPLICABLE outcome.
+- `STAFF_ACTION` is still accepted for PDI movement types at the database level (E-01 contract/tests unchanged); no
+  route reaches it.
+- Shared dev DB still at migration 12 (needs 13–19); not migrated (by instruction).
+
+#### Final status (backend phase)
+Backend phase complete; committed as `e82572d` at the user's request.
+
+#### Frontend phase (2026-11-11; base `e82572d`)
+- **Stage 1 — UI:** `ui/src/features/pdi/` — queues `/procurement/pdi` (awaiting PDI) and `/procurement/pdi/holds`,
+  inspection page `/procurement/pdi/:unitId` (vehicle panel, saleability notice, checklist form with Pass/Fail per item
+  and failed-item notes, inspection notes, private evidence uploader for the unit's location, disposition cards limited
+  to the server's `allowedDispositions`, confirmation dialog stating the effect, history timeline with details and
+  signed-link evidence download), checklist page `/procurement/pdi/checklist` (add, retire). Loading, empty, error,
+  not-found, access-denied, read-only, not-configured, OQ-31 and network/unknown-outcome states. Nav "Vehicle
+  Inspections (PDI)" under Procurement (`vehicle_units.view`). Built directly on the real API (no mock adapter).
+- **Stage 3 — Integration:** typed client `api/pdi.ts` + TanStack Query `hooks/usePdi.ts`; one frozen action and
+  `Idempotency-Key` per confirmation (same key on "Send again unchanged"); success shown only after the server's
+  answer validates (unit, disposition, edge); recorded inspection refreshes the overview and every vehicle-unit query;
+  422 fields mapped to the form. Additive client changes: upload `locationId`, vehicle list `saleable`, movement
+  `sourceType` `PDI_INSPECTION`.
+- **Checks:** ESLint 0, Prettier clean, tsc pass, Vitest 31 files / 317 tests (pdi 15), build ok; `make ci` exit 0 on a
+  throwaway DB. golangci-lint not installed.
+- **Stage 4 — Browser:** throwaway stack (DB :5495 migration 19, API :8097, Vite :5187; test-only grants; 8 placeholder
+  units from `docs/evidence/D-06/browser-fixture.sql`). Playwright `e2e/pdi.e2e.ts`: first run 2 failed — a real UI bug
+  (the "recorded" banner was lost because the form unmounted before the per-call `mutate` callback; fixed with
+  `mutateAsync`) and a duplicate checklist label left by that failed run (labels now unique per run); after the fixes
+  2 passed (desktop + Pixel 7). DB: 8 inspections, one PDI_INSPECTION movement each, unit status = latest movement,
+  evidence linked, audited. Chrome (user's browser): queue → inspect → pass → confirmed banner, saleable, no console
+  errors. Evidence: `docs/evidence/D-06/frontend-verification.txt`.
+- **Files:** `ui/src/features/pdi/*` (new), `ui/e2e/pdi.e2e.ts` (new), `ui/src/app/{routes,navigation}.ts(x)`,
+  `ui/src/features/access/api/access.ts`, `ui/src/features/attachments/{api/attachments.ts,hooks/useAttachments.ts,
+  components/AttachmentUploader.tsx}`, `ui/src/features/vehicles/api/vehicleUnits.ts`,
+  `ui/src/features/stock/api/stockMovements.ts`, `docs/{DEVELOPMENT_SETUP,API_CONVENTIONS}.md`, this log,
+  `docs/evidence/D-06/{frontend-verification.txt,browser-fixture.sql}`.
+- **Pending:** OQ-31, OQ-41, RB-5; no reservation/sale actions exist yet (F-04/F-07), so "cannot be reserved or sold"
+  is stated, not a hidden button; real units appear only after D-07 posting. Shared dev DB still at 12, untouched.
+
+#### Final status
+COMPLETE (mechanism) — D-06 backend (`e82572d`) and frontend (uncommitted, by instruction) verified 2026-11-11.
+Pending client decisions: OQ-31, OQ-41, RB-5. D-07 not started.
+
+### D-07 — Atomic receipt posting transaction
+
+- **Status:** COMPLETE (2026-11-12) — backend committed `2a70a65`; frontend phase complete, not committed (by
+  instruction). Pending client decisions: OQ-24, OQ-25, OQ-27, RB-5 (mechanism built; decisions recorded in ADR-025).
+- **Started:** 2026-11-12
+- **Prompt file:** prompt-pack/Maa_Ambey_Claude_Code_Task_Prompts/03_Procurement_PDI/D_07_atomic-receipt-posting-transaction.md
+- Git at start: `dev` at `df9a633`, clean tree (D-06 frontend and the testing report committed first at the user's
+  request).
+
+#### Dependencies
+| Dependency | Verified status | Evidence |
+| --- | --- | --- |
+| D-03 | COMPLETE | drafts, availability, over-receipt authorisation, chassis checks; receiving tests pass |
+| D-04 | COMPLETE | `vehicles.RegisterFromReceiptUnit` (unit, history, RECEIPT movement, audit; POSTED checked at commit) |
+| D-05 | IN PROGRESS (only the live conflict, which needs this route) | unique normalised chassis index, `DuplicateIdentifierError`, `WriteDuplicateIdentifier` |
+| D-06 | COMPLETE | units start RECEIVED_PENDING_PDI; PDI decides afterwards |
+| E-01 | COMPLETE | append-only ledger, RECEIPT movement, reconciliation trigger; stock tests pass |
+
+#### Acceptance criteria
+- [x] AC1 Repeated post cannot duplicate stock (idempotency key + receipt lock + per-unit movement key; tested concurrently)
+- [x] AC2 Any validation/DB failure rolls back every affected entity (blockers, duplicates, simulated failure after all writes)
+- [x] AC3 PO remaining quantities re-validated under lock; concurrent postings cannot exceed the PO
+- [x] AC4 Frontend reflects committed state only (success only from the server answer; uncertain outcome re-reads and
+  retries with the same key; units shown from the result / vehicle unit API)
+
+#### Stage 1 — UI
+Backend phase: NOT APPLICABLE (backend-only by instruction).
+Frontend phase: COMPLETE — `PostReceiptDialog` (pre-posting summary, "Received at" from the caller's location scope,
+required, preselected only for a single location — OQ-24; impact list; confirm/cancel; loading + double-submit guard),
+Post action on the receipt page (only with `actions.post`; disabled with unsaved edits), success banner, "Received at"/
+"Posted" rows, `PostedUnitsCard` (units awaiting PDI, links to PDI). Editor placeholder "Post receipt" card replaced by
+a note. No mock adapter — built directly on the real route.
+
+#### Stage 2 — Backend
+Result: COMPLETE
+- Migration `000020_goods_receipt_posting` (permission `goods_receipts.post`, receipt location/key/hash, immutability
+  trigger, PO event `GOODS_RECEIVED`; down refuses with history). Route `POST /goods-receipts/{id}/post`
+  (`receiving/post.go`): one transaction — lock receipt → replay → state/version → lock PO → location in scope → re-read
+  lines vs PO now → blockers (`POSTING_BLOCKED`) → chassis checks → register each ACCEPTED unit (E-01 ledger) → PO
+  received quantities + status + history → receipt POSTED → audit. Error code `POSTING_BLOCKED`; refusals audited DENIED.
+- Decisions recorded (ADR-025): receiving location stated at posting (OQ-24); no documents required (OQ-25);
+  received quantity counted against the PO (OQ-27, D-03 basis); creator may post (no maker-checker rule, RB-5).
+- Checks: gofmt, vet, build; Go with PostgreSQL 503 passing tests (posting tests also `-race -count=3`); `make ci`
+  exit 0 (Vitest 317). golangci-lint not installed. Evidence: `docs/evidence/D-07/backend-verification.txt`.
+
+#### Stage 3 — API integration
+Result: COMPLETE (frontend phase). `postGoodsReceipt` → `POST /goods-receipts/{id}/post` with frozen `PostAction`
+(Idempotency-Key per confirmation, reused only for the unchanged request after an unknown outcome), Zod-refined result
+(id, POSTED, location). `usePostGoodsReceipt` sets the detail and invalidates GRN list/receivable, PO, vehicle units,
+PDI. Errors via `lib/postErrors.ts`: POSTING_BLOCKED, DUPLICATE_IDENTIFIER, VERSION_CONFLICT, INVALID_STATE,
+IDEMPOTENCY_KEY_REUSED, 401/403/404/422, 5xx/network/invalid = uncertain (re-read; same-key retry or "Show the posting
+result"). PO history enum + label `GOODS_RECEIVED`; permission constant `goods_receipts.post`.
+Checks: ESLint, Prettier, tsc, Vitest 32 files / 327 tests (`--maxWorkers=2`; the plain `make ci` Vitest run had 2
+load timeouts in pdi/duplicateIdentifier tests that pass in isolation), Vite build, go vet + Go integration tests
+(`make ci`, throwaway DB), go build.
+
+#### Stage 4 — Browser testing
+Result: COMPLETE (throwaway stack only). Playwright `e2e/goods-receipt-posting.e2e.ts` desktop + Pixel 7: blocked
+until complete, stale version, double click → 1 POST, 2 units RECEIVED_PENDING_PDI at the chosen location, rejected
+unit not registered, reload persistence, no overflow, PO history "Goods received" + RECEIVED, user without
+`goods_receipts.post` sees no action and gets 403. Full suite 87 passed / 5 skipped. Visible Chrome walkthrough
+(GRN-000028 → posted, 1 POST, PO-000036 history) with no console errors. Scenario 4 (quantity conflict) not
+reachable via UI (D-03 refuses over-PO drafts); covered by Go tests. Evidence:
+`docs/evidence/D-07/frontend-verification.txt`.
+
+#### Known issues / pending approvals
+- `GOODS_RECEIVED` added to the PO history enum (frontend phase). D-05's live DUPLICATE_IDENTIFIER path now exists via
+  this route (posting dialog renders it; D-05 status left for its own re-verification).
+- `make ci` Vitest under full parallelism can time out on a loaded machine (2 tests); not a D-07 defect.
+- Reversal of posted receipts and return of rejected units: not approved (PO-005, OQ-33). Shared dev DB still at 12.
+
+#### Final status
+COMPLETE — backend `2a70a65`; frontend complete and verified, not committed (by instruction). Not started: D-08.
+
+### BROWSER-TEST-2026-11-11 — Browser testing of all completed features (user-requested; not a registry task)
+
+- **Status:** COMPLETE · **Date:** 2026-11-11 · Base `e82572d` + uncommitted D-06 frontend (preserved). No product task
+  started; D-07 not started. Report: `docs/BROWSER_TESTING_REPORT.md`; evidence: `docs/evidence/BROWSER-TEST-2026-11-11/`.
+- Isolated stack only (throwaway DB :5494 migration 19, API :8096, Vite :5188; test-only PROPOSED grants; PO and PDI
+  placeholder fixtures). Shared dev DB still at 12, untouched.
+- Inventory: 16 completed feature groups (B-01…B-09, C-01…C-04, C-06, D-01…D-04, D-06, E-01, E-03…E-05); D-05 IN
+  PROGRESS and C-05 blocked reported separately; NOT STARTED tasks only checked as placeholders.
+- Playwright, one spec per feature (desktop + Pixel 7): 45 scenarios, 85 passed, 5 skipped by design, 0 failed.
+  Crawl 33 routes × 5 accounts × 3 viewports = 495 loads: first run 9 flagged (one defect), after the fix 0.
+  Visible pass in the user's Chrome: 10 screens, no console errors.
+- BUG-1 (Low, frontend, D-06 uncommitted): PDI inspection page had no `<h1>` while the permission gate held it
+  (denied/loading/error). Fixed in `ui/src/features/pdi/PdiPages.tsx` (`gatedHeader`); regression assertion in
+  `pdi.test.tsx` (fails without the fix). Re-tested: crawl 0 flagged, `pdi.e2e.ts` 2 passed.
+- `make ci` exit 0 (Go with PostgreSQL 495 passing, Vitest 317, ESLint, Prettier, tsc, swagger-check, builds).
+  golangci-lint not installed. Nothing committed or pushed.
+- Follow-up (user could not see the first Chrome pass): stack rebuilt, interactive step-by-step walkthrough of every
+  screen in the user's Chrome (sign-in, catalogue, suppliers, PO create/submit/approve, GRN draft with duplicate
+  checks, parts receive/issue, stock count submit/approve, documents, PDI hold/pass, permissions, users & roles):
+  13 steps, all PASS, no console errors, no defect. Report section "Interactive walkthrough". Stack stopped afterwards.
+
+### D-08 — Vehicle list and detail UI
+
+- **Status:** COMPLETE (2026-11-12) — backend committed `1b3b2ad`; frontend committed separately (`feat(vehicles): ... (D-08 frontend)`).
+  Pending: per-user brand scope and grants (RB-5); colour capture on receipt (no rule).
+- **Started:** 2026-11-12
+- **Prompt file:** prompt-pack/Maa_Ambey_Claude_Code_Task_Prompts/03_Procurement_PDI/D_08_vehicle-list-and-detail-ui.md
+- Git at start: `dev` at `fbb09a4` (D-07 frontend committed first at the user's request), clean tree.
+
+#### Dependencies
+| Dependency | Verified status | Evidence |
+| --- | --- | --- |
+| D-04 | COMPLETE | `GET /vehicle-units`, `/{id}` (scope, cost shaping); vehicles tests pass on PostgreSQL |
+| D-05 | IN PROGRESS (live browser check of `DUPLICATE_IDENTIFIER` via posting not re-run) — not blocking: uniqueness is enforced | `vehicle_units_chassis_key`, `DuplicateIdentifierError`; posting returns 409 (`receiving/post_integration_test.go`). D-05 status left unchanged; its re-verification is a separate step |
+| D-06 | COMPLETE | `GET /vehicle-units/{id}/pdi`, PDI movements with source `PDI_INSPECTION`; pdi tests pass |
+| E-02 | NOT STARTED — registry cycle (OQ-8) | Resolved by sequence, ADR-026: D-08 adds a read-only per-unit movement route (E-04 precedent); E-02 later owns the cross-unit timeline. Registry unchanged |
+| E-01 (used) | COMPLETE | `stock_movements` ledger, `stock_movements_unit_idx` |
+
+#### Acceptance criteria
+- [x] AC1 Search works across approved identifiers (unit number, chassis/frame, motor, battery, charger — every stored identifier)
+- [x] AC2 Filters combine correctly (AND; brand/model/variant/status/saleable/location/supplier/PO/GRN/received dates/age; colour not stored → not offered)
+- [x] AC3 Cost and attachments are protected server-side (cost permission; documents filtered by the attachment rule; no storage keys)
+- [x] AC4 Detail history is navigable (registration events + paginated per-unit ledger with source references) — backend
+- [x] AC5 Screens: list/detail with filters, states, links, permission-aware cost/documents (real API)
+
+#### Stage 1 — UI
+Result: COMPLETE (frontend phase, built directly on the real API — no mock adapter). `VehiclePages.tsx`: list
+(search, 11 filters + sort in the URL, server paging, table/cards, skeleton/empty/no-results/invalid-filter/error/
+403/401 states) and detail (vehicle, identifiers, procurement links, documents, shared PDI history, ledger history).
+
+#### Stage 2 — Backend
+Result: COMPLETE
+- `GET /vehicle-units`: new `modelId`, `receivedFrom`/`receivedTo`, `minAgeDays`/`maxAgeDays`, `sort` (6 stable
+  orders), `ageDays` on each unit. `GET /vehicle-units/{id}`: new `documents` (receipt documents + PDI evidence filtered
+  by `attachments.CanSee`, exported) and `documentsHidden`. New `GET /vehicle-units/{id}/stock-movements` (read-only
+  ledger, asc/desc, paginated, scope 404, out-of-scope locations by id only, no cost). No migration (EXPLAIN on 2,000
+  units: page + count 15–20 ms; see ADR-026).
+- Checks: gofmt + `go vet` + tidy + OpenAPI drift (`make lint-backend`, exit 0; golangci-lint not installed); Go with
+  PostgreSQL (`REQUIRE_INTEGRATION_TESTS=1`, throwaway DB) 22 packages ok; `go build ./cmd/...`. Evidence:
+  `docs/evidence/D-08/backend-verification.txt`.
+
+#### Stage 3 — API integration
+Result: COMPLETE (frontend). List/detail/movements/PDI/attachments on the real API; lint, Prettier,
+tsc, Vitest 349 + regression test, build PASS. Bug fixed: debounced search dropped a filter chosen meanwhile.
+
+#### Stage 4 — Browser testing
+Result: PASS (Playwright: vehicles.e2e.ts desktop + Pixel 7, repeat ×2; full suite 89 passed / 5 skipped).
+Visible Chrome walkthrough 9 steps PASS (list, search, filters, paging, detail, history, links, viewer, no permission);
+re-run on request: 10 steps PASS incl. saleable filter and phone width.
+Evidence: `docs/evidence/D-08/frontend-verification.txt`.
+
+#### Known issues / pending approvals
+- Colour: vehicle units have no colour (not captured on receipt) — no colour filter/column until a receiving rule exists.
+- Per-user brand scope does not exist yet (RB-5); D-08 applies location scope only. No grants added.
+- Substring search scans `vehicle_units` (fine at dealership scale); trigram index is the follow-up if volume grows.
+
+#### Final status
+COMPLETE — backend `1b3b2ad`; frontend complete, verified and committed separately. Not started: D-09.
+
+### E-02 — Stock movement timeline UI
+
+- **Status:** COMPLETE (2026-11-12) — backend committed `2b06c7e`; frontend complete, not committed (by instruction).
+  Pending: per-user brand scope and grants (RB-5).
+- **Started:** 2026-11-12
+- **Prompt file:** prompt-pack/Maa_Ambey_Claude_Code_Task_Prompts/04_Inventory_Stock/E_02_stock-movement-timeline-ui.md
+
+#### Dependencies
+| Dependency | Verified status | Evidence (code/tests/log) |
+| --- | --- | --- |
+| E-01 | COMPLETE | `stock_movements` (000015, extended by 000017/18/19): append-only triggers (UPDATE/DELETE/TRUNCATE refused), `seq`, from/to status + location, quantity, source type/id/reference, actor, `created_at`, idempotency key; writes only via `MoveUnit`/`RecordReceipt`/parts/count/PDI/posting services; `ledger_integration_test.go` |
+| D-08 | COMPLETE | `GET /vehicle-units/{id}/stock-movements` (`1b3b2ad`), detail history UI (`02a109a`); ADR-026 split (D-08 per unit, E-02 whole ledger) kept |
+
+#### Acceptance criteria
+- [x] AC1 Timeline matches ledger data and filters (unit, event, location, actor, date, source reference) — backend
+- [x] AC2 Unauthorized linked records are not leaked (row visibility per item permission + scope; hidden GRN/count sources
+      not returned or searchable; supplier needs suppliers.view; no cost/document data) — backend
+- [x] AC3 No edit/delete: read-only routes; no write route; ledger triggers unchanged — backend
+- [x] AC4 Screens: timeline/table with filters, detail, links where authorized, states, timezone (real API)
+
+#### Stage 1 — UI
+Result: COMPLETE (frontend phase, built directly on the real API — no mock adapter). `TimelinePages.tsx`: timeline
+(search + 9 filters in the URL via `useUrlFilters`, server paging, table/cards, all states) and detail (ledger
+fields, permission-aware links, related movements). No edit/delete control.
+
+#### Stage 2 — Backend
+Result: COMPLETE
+- Routes: `GET /stock-movements` (filters itemType, vehicleUnitId, stockItemId, q, movementType, sourceType,
+  sourceReference, actorId, locationId, from/to RFC 3339, order, page, limit), `GET /stock-movements/{id}`; both need
+  `vehicle_units.view` or `stock.parts.view` (no new permission, ADR-027). Migrations: none.
+- Files: `internal/modules/stock/timeline.go`, `timeline_http.go`, `service.go` (Repository.Timeline), `http.go`
+  (routes, 404 mapping); tests `timeline_test.go`, `timeline_integration_test.go`; `docs/openapi/*` regenerated;
+  `docs/API_CONVENTIONS.md`; ADR-027.
+- Checks: gofmt clean; `make lint-backend` exit 0 (go vet + swagger drift; golangci-lint not installed — skipped);
+  `go build ./...` OK; `go test ./... -count=1` with `REQUIRE_INTEGRATION_TESTS=1` on a throwaway PostgreSQL 18:
+  every package ok (stock, vehicles, pdi, receiving included). Mutation check: disabling source hiding or the location
+  scope makes `TestTimelineVisibilityAndShaping` fail.
+- Performance: 30,011 movements — page 8–21 ms, count ~12 ms, no index added (see ADR-027).
+- Evidence: `docs/evidence/E-02/backend-verification.txt`.
+
+#### Stage 3 — API integration
+Result: COMPLETE (frontend, uncommitted). List/detail on the real API with Zod contract checks; ESLint, Prettier,
+tsc, Vitest 34 files / 367 tests, build PASS. Same-frame filter race fixed locally (regression test proves it).
+
+#### Stage 4 — Browser testing
+Result: PASS (Playwright `stock-movements.e2e.ts` desktop + Pixel 7, repeat ×2; full suite rerun after updating the
+three planned-module examples: 91 passed, 5 skipped, 0 failed). Visible Chrome walkthrough 12/12 PASS (ledger match, filters, paging,
+detail, links, D-08 regression, parts, hidden sources, denial, phone width). Evidence:
+`docs/evidence/E-02/frontend-verification.txt`.
+
+#### Known issues / pending approvals
+- No per-user brand scope (RB-5); production grants for the two view permissions are pending (RB-5).
+- Client-aborted requests are logged as 500 `context canceled` across modules (observability only; out of scope).
+- The shared `useListParams` same-frame race remains in other list pages (E-02 uses its own `useUrlFilters`).
+- Offset paging with a count; `seq` index / keyset paging is the follow-up at ~10⁵–10⁶ movements (ADR-027).
+
+#### Final status
+COMPLETE — backend `2b06c7e`; frontend complete and verified, not committed. Not started: E-03.
+
+### E-06 — Ledger reconciliation job/report
+
+- **Status:** COMPLETE (2026-11-16) — backend, frontend, integration, E2E and browser stages done; not committed
+  (awaiting user review). Pending: production grant of `stock.reconciliation.view` (RB-5 / A-05).
+- **Started:** 2026-11-16 · **Finished:** 2026-11-16
+- **Prompt file:** prompt-pack/Maa_Ambey_Claude_Code_Task_Prompts/04_Inventory_Stock/E_06_ledger-reconciliation-job-report.md
+  (+ user's E-06 implementation prompt of 2026-11-16, based on `docs/reports/PROJECT_AUDIT_REPORT_2026-11-16.md`)
+- Git at start: `dev` at `b122188`, clean except the untracked audit reports (`docs/reports/`).
+- Stage order: backend first, then frontend on the real API (as the user's prompt specified; no mock adapter).
+
+#### Dependencies
+| Dependency | Verified status | Evidence (code/tests/log) |
+| --- | --- | --- |
+| E-01 | COMPLETE | `stock_movements` (000015, extended by 000017–000019), append-only triggers, `vehicle_units_ledger_reconciles`; stock integration tests pass (audit run 2026-11-16 and this task) |
+| D-04 | COMPLETE | `vehicle_units` (000013) with guard trigger; vehicles tests pass |
+| E-04 | COMPLETE | `stock_item_balances` (000017), not-negative CHECK, `stock_item_balances_ledger_reconciles`; parts tests pass |
+| (noted) D-05 | IN PROGRESS (unchanged) | live `DUPLICATE_IDENTIFIER` browser re-verification still pending; not run in this task; not marked complete |
+
+Owner-decision items from the audit recorded separately and **not implemented**: OQ-42 (H-1 brand activation checks),
+OQ-43 (M-1 receiving brand re-check), OQ-44 (M-4 audit viewer) in `docs/ARCHITECTURE_DECISIONS.md`.
+Registry: `TASK_REGISTRY.csv` has no status/evidence columns and must not be edited (CLAUDE.md); E-06 status and
+evidence are recorded in this log (status board above) instead.
+
+#### Acceptance criteria
+- [x] AC1 Injected discrepancy is detected — vehicle status/location, missing/repeated receipt, no movements, broken
+      chains, parts balance mismatch/missing/negative (Go integration tests); parts drift end to end (Playwright, browser)
+- [x] AC2 Report is repeatable — same findings and references across reruns (`TestReconcileIsRepeatableAndReadOnly`, E2E)
+- [x] AC3 No mutation occurs — READ ONLY transaction (write refused, SQLSTATE 25006), table fingerprints unchanged,
+      no write route, UI has no repair action, only GET requests
+- [x] AC4 Results are permission-checked — new permission + item view permission + location scope; out-of-scope
+      locations named by ID only (`TestReconcilePermissionsAndScope`, route tests, E2E denial)
+
+#### Stage 1 — UI (built after the backend, on the real API)
+Result: COMPLETE. `ui/src/features/reconciliation/` (`api/reconciliation.ts` Zod contract, `hooks/useReconciliation.ts`,
+`lib/labels.ts`, `ReconciliationPage.tsx`), route `/inventory/reconciliation`, nav item (permission
+`stock.reconciliation.view`), `Permission.ReconciliationView`. States: permission check, denied, not run, running,
+clean, discrepancies, filtered-empty, invalid filter, API error (no partial results), network error, retry, paging;
+desktop table / phone cards. No repair/adjust control.
+
+#### Stage 2 — Backend
+Result: COMPLETE
+- Route: `GET /api/v1/stock-reconciliation` (filters itemType, type, severity, locationId, page, limit).
+- Migration: `000021_stock_reconciliation_permission` (permission row only; down refuses while granted). No run table.
+- Files: `internal/modules/stock/{reconcile.go,reconcile_http.go,http.go,service.go,pgstore.go,export_test.go}`,
+  `internal/modules/access/policy.go`; tests `reconcile_test.go` (5), `reconcile_integration_test.go` (10).
+- One READ ONLY, REPEATABLE READ transaction; structured logs `stock reconciliation started/completed/failed`.
+- Checks: gofmt, go vet, tidy, swagger-check, build, unit + integration all pass (details in evidence).
+
+#### Stage 3 — API integration
+Result: COMPLETE. Typed client + TanStack Query; contract test against `docs/openapi/swagger.json`; no mock in the
+production path; ESLint, Prettier, tsc, Vitest 35 files / 380 tests, build pass.
+
+#### Stage 4 — Browser testing
+Result: PASS. Playwright `e2e/reconciliation.e2e.ts` desktop + Pixel 7 (4 passed; ×2 repeat 8 passed) and a visible
+walkthrough in the user's Chrome. One defect found and fixed in this task (cached run shown as "not run" / "Run"
+returning the cached run); regression test added and re-verified. Evidence: `docs/evidence/E-06/verification.txt`.
+
+#### Files changed
+`migrations/000021_stock_reconciliation_permission.{up,down}.sql`, `internal/modules/access/policy.go`,
+`internal/modules/stock/{reconcile.go,reconcile_http.go,reconcile_test.go,reconcile_integration_test.go,export_test.go,
+http.go,service.go,pgstore.go}`, `docs/openapi/*` (regenerated), `ui/src/features/reconciliation/*`,
+`ui/src/features/access/api/access.ts`, `ui/src/app/{routes.tsx,navigation.ts}`, `ui/e2e/reconciliation.e2e.ts`,
+`docs/{ARCHITECTURE_DECISIONS,API_CONVENTIONS,DEVELOPMENT_SETUP,TASK_EXECUTION_LOG}.md`, `docs/evidence/E-06/`.
+
+#### Known issues / pending approvals
+- Grant of `stock.reconciliation.view` to roles: owner sign-off (RB-5 / A-05). No per-user brand scope (RB-5).
+- Runs are not stored and there is no schedule (on demand only; ADR-028). Each page request recomputes the run.
+- Vehicle drift not exercised in the browser (no vehicle units on the throwaway stack without the activation fixture);
+  covered by PostgreSQL integration tests.
+- Down migration while the permission is granted is refused and leaves golang-migrate dirty (standard behaviour).
+
+#### Final status
+COMPLETE — E-06 only, uncommitted (awaiting review). Next task not started.
+
+### E-07 — Stock ageing calculations
+
+- **Status:** INCOMPLETE (2026-11-16) — everything for goods-receipt (GRN) vehicle stock is implemented and verified
+  (backend, frontend, integration, E2E, browser). The opening-stock origin rule is implemented and unit-tested, but
+  cannot be exercised end to end: no opening-stock record can exist until G-06/G-07 (Scenario B BLOCKED). Per the
+  task's completion rule, E-07 is therefore not marked COMPLETE. Not committed (awaiting review).
+- **Started/finished:** 2026-11-16
+- **Prompt file:** prompt-pack/Maa_Ambey_Claude_Code_Task_Prompts/04_Inventory_Stock/E_07_stock-ageing-calculations.md
+  (+ the user's E-07 implementation prompt of 2026-11-16)
+- Git at start: `dev` at `b122188`; E-06 changes uncommitted and preserved (not reset, stashed or rewritten).
+- Order: backend first, then frontend on the real API (as the prompt specified; no mock adapter).
+
+#### Dependencies
+| Dependency | Verified status | Evidence |
+| --- | --- | --- |
+| D-04 | COMPLETE | `vehicle_units.received_date` NOT NULL; `vehicle_units_source_check` (000013) refuses a unit whose goods receipt is not POSTED or whose received date differs from the receipt's; vehicles tests pass |
+| D-07 | COMPLETE | registry D-07 = **Atomic receipt posting** (the prompt called it "PDI/Inspection"; D-06 is PDI) — `POST /goods-receipts/{id}/post` registers units with the receipt's date; receiving tests pass; E2E posts through it |
+| (E-06) | COMPLETE, uncommitted | reconciliation tests and E2E re-run green after E-07 |
+
+#### Acceptance criteria (registry prompt)
+- [x] Age uses the approved origin date — posted GRN received date only; no created_at/PO/PDI/today fallback
+- [ ] Age uses an approved **opening-stock** date — rule implemented + unit-tested; BLOCKED end to end (G-06/G-07)
+- [x] Boundary behaviour matches tests — every LED-008 band at both edges and ±1 day (Go unit + integration, E2E, UI)
+- [x] Filters and displayed values agree with the backend — list/summary/band filter/origin filter compared (Go, E2E)
+- [x] Missing origin labelled, never invented — MISSING_ORIGIN with reason, no age/band, counted separately
+
+#### Stage 1 — UI (after the backend)
+Result: COMPLETE. Vehicle list: "Stock age" column (age, band badge, origin), "Ageing band" and "Origin date" filters
+(options from the server configuration), ageing summary panel above the list (counts per band + missing origin,
+clicking filters server-side, band-set status note); detail: stock age, band, origin or "why no age". No age or band
+is computed in the browser. Files: `ui/src/features/vehicles/{api/vehicleUnits.ts,hooks/useVehicleUnits.ts,
+components/Ageing.tsx,lib/ageing.ts,lib/ageingRows.tsx,VehiclePages.tsx,ageing.test.tsx}` (+ fixtures in existing tests).
+
+#### Stage 2 — Backend
+Result: COMPLETE
+- Migration `000022_stock_ageing_bands` (band versions + bands, append-only guards, contiguity check at commit,
+  LED-008 v1 PROPOSED, permission `stock.ageing.configure`; down refuses once a person proposed/approved).
+- Package `internal/modules/ageing` (rules, calendar, store, service, HTTP); vehicles: `ageing` on every unit, filters
+  `ageingBand`/`originStatus`, `GET /vehicle-units/ageing-summary`; routes `GET /stock-ageing/configuration`,
+  `POST /stock-ageing/band-sets`, `POST /stock-ageing/band-sets/approve`; config `BUSINESS_TIME_ZONE`.
+- D-08 change (documented, ADR-029): `ageDays` now business-date based and null without a reliable origin; the D-08
+  age test was updated to the business calendar.
+
+#### Stage 3 — API integration
+Result: COMPLETE. Typed client with Zod contracts (self-consistency refinements), contract test against
+`docs/openapi/swagger.json`.
+
+#### Stage 4 — Browser testing
+Result: PASS (GRN scenarios). Playwright `e2e/ageing.e2e.ts` desktop + Pixel 7 with seven receipts posted through the
+API; `e2e/reconciliation.e2e.ts` re-run (E-06 regression). Visible walkthrough in the user's Chrome. Evidence:
+`docs/evidence/E-07/verification.txt`.
+
+#### Known issues / pending decisions
+- OQ-45: approve the bands (v1 = LED-008 recommended, PROPOSED), confirm the business time zone and the meaning of
+  "accepted GRN date" (received date on the posted receipt is used). OQ-46: age after sale (F-07).
+- Opening stock (G-06/G-07): no source exists yet; `OPENING_STOCK` is a reserved origin source.
+- No band-configuration screen (API only). Parts are not aged (no per-piece origin).
+- Vitest at default parallelism timed out in 2–3 heavier tests on a loaded machine (load average 14.5 / 12 cores);
+  390/390 pass with `--maxWorkers=4`. No timeout was changed.
+
+#### Final status
+INCOMPLETE — GRN stock ageing complete and verified; opening-stock origin blocked by G-06/G-07. Next task not started.
+
+### G-06 — Opening stock import preview
+
+- **Status:** COMPLETE (2026-11-16; technical, preview only) — backend, frontend, integration, E2E and browser stages
+  done; not committed (awaiting review). Client inputs pending: A-04 template sign-off, OQ-47 (opening statuses),
+  OQ-48 (XLSX, limits, retention); production grant of `stock.import.preview` (RB-5).
+- **Prompt file:** prompt-pack/Maa_Ambey_Claude_Code_Task_Prompts/06_Reports_Import_Export/G_06_opening-stock-import-preview.md
+  (+ the user's G-06 implementation prompt of 2026-11-16). Work was interrupted once by a usage limit and resumed.
+- Git at start: `dev` at `b122188`; E-06 + E-07 uncommitted and preserved (a snapshot of the baseline diff and status
+  was taken outside the repo before any G-06 change).
+
+#### Dependencies
+| Dependency | Verified status | Evidence |
+| --- | --- | --- |
+| C-01 | COMPLETE | brands/models/variants/colours schema; catalogue tests pass |
+| D-04 | COMPLETE | `vehicle_units` with normalised identifiers; vehicles tests pass |
+| E-03 | COMPLETE | SKU master (no parts in the OS-IMPORT-1 template: vehicles only; parts opening stock not in scope) |
+| B-09 | COMPLETE | private object store + attachments; reused for the uploaded file |
+| (A-04) | NOT DONE | no `docs/client-inputs/opening-stock-template.csv`; A-04 not marked complete |
+
+#### Acceptance criteria
+- [x] Preview is non-mutating — only batch/rows/attachment/audit written; business-table digests unchanged (Go, E2E, browser)
+- [x] Row errors map to lines/fields — line number + field + code + severity + message (+ suggestion)
+- [x] Unresolved catalogue mapping and brands/models pending verification are visible — ERROR vs BLOCKED_UNVERIFIED_MAPPING
+- [x] Upload/download is secure — permission, CSRF, content sniffing, size/row limits, private storage, owner-scoped access
+- [x] No invented opening stock is committed — no commit route; template without data rows; nothing created
+
+#### Stage 1 — UI (after the backend)
+Result: COMPLETE. `/inventory/opening-stock` (wizard: template card with column rules and download, upload card with
+drag-and-drop, progress, client pre-checks and safe retry with the same Idempotency-Key, your previews) and
+`/inventory/opening-stock/:batchId` (summary tiles, preview-only statement, rejected-file issues, rows with status,
+issues and highlighted identifiers, server-side filters, row details dialog). No commit button. Nav item with the permission.
+
+#### Stage 2 — Backend
+Result: COMPLETE. Migration 000023; package `internal/modules/openingstock`; routes GET specification/template/list/
+batch/rows, POST upload; attachments `canSee` rule; config `IMPORT_MAX_BYTES`/`IMPORT_MAX_ROWS`/`IMPORT_PREVIEW_TTL`.
+ADR-030; OQ-47, OQ-48.
+
+#### Stage 3 — API integration
+Result: COMPLETE. Typed client (Zod; `commitAvailable` must be false), `apiUpload` gained an optional `headers` option
+(Idempotency-Key); contract test against `docs/openapi/swagger.json`.
+
+#### Stage 4 — Browser testing
+Result: PASS. Playwright `e2e/opening-stock.e2e.ts` desktop + Pixel 7, with E-06/E-07 specs re-run (10 passed); visible
+walkthrough in the user's Chrome. Evidence: `docs/evidence/G-06/verification.txt`.
+
+#### Files changed
+New: `migrations/000023_opening_stock_import_preview.{up,down}.sql`, `internal/modules/openingstock/*`,
+`ui/src/features/openingstock/*`, `ui/e2e/opening-stock.e2e.ts`, `docs/evidence/G-06/verification.txt`.
+Modified: `internal/modules/access/policy.go`, `internal/modules/attachments/{service.go,cansee_test.go}`,
+`internal/config/config.go`, `internal/server/{server,server_test}.go`, `cmd/api/main.go`, `.env.example`,
+`docs/openapi/*`, `ui/src/lib/api/client.ts`, `ui/src/features/access/api/access.ts`, `ui/src/app/{routes.tsx,navigation.ts}`,
+`docs/{ARCHITECTURE_DECISIONS,API_CONVENTIONS,DEVELOPMENT_SETUP,TASK_EXECUTION_LOG}.md`.
+
+#### Known issues / pending decisions
+- A-04 template sign-off; OQ-47 opening statuses; OQ-48 XLSX support, limits, retention of expired previews.
+- Vitest default parallelism is load-sensitive (heavy tests 3–4 s vs 5 s limit with 12 workers); recommendation in the evidence.
+- The shared `useListParams` same-frame race still affects older list pages (not changed outside G-06).
+
+#### Final status
+COMPLETE (technical) — G-06 only, uncommitted. G-07 not started.
+
+### G-07 — Opening stock import commit and idempotency (backend)
+
+- **Status:** INCOMPLETE (2026-11-16) — backend stage COMPLETE; frontend (Prompt B) not started by instruction
+  ("backend only"); not committed. Production commits remain blocked by design until OQ-47/OQ-49 are decided,
+  `stock.import.approve`/`stock.import.commit` are granted (RB-5) and a real file is approved (A-04, H-08).
+- **Prompt:** prompt-pack/Maa_Ambey_Claude_Code_Task_Prompts/06_Reports_Import_Export/G_07_opening-stock-import-commit-and-idempotency.md
+  (Prompt A) + the user's G-07 backend prompt of 2026-11-16.
+- Git at start: `dev` at `b122188`; E-06, E-07, G-06 uncommitted and preserved (baseline snapshot compared at the end).
+
+#### Dependencies
+| Dependency | Verified status | Evidence |
+| --- | --- | --- |
+| G-06 | COMPLETE (uncommitted) | preview batches/rows/attachment; G-06 tests pass |
+| D-04 | COMPLETE | `vehicle_units`, chassis unique key, `RegisterFromReceiptUnit` pattern reused; receiving/vehicles tests pass |
+| E-01 | COMPLETE | single `stock_movements` ledger + triggers; `stock.RecordOpeningBalance` added beside `RecordReceipt` |
+| B-08 | COMPLETE | `audit.Record` in the same transaction; audit tests pass |
+
+#### Acceptance criteria
+- [x] A batch commits once (unique commit per batch; concurrent and repeated requests tested)
+- [x] Fatal errors yield zero committed rows (whole-batch refusal; DB checks units = rows at COMMIT; rollback test)
+- [x] Source provenance preserved (unit → staged row → batch/file/uploader; commit/approval records; no PO/GRN invented)
+- [x] Replay is safe (same key → same commit, `replayed: true`; lost-response retry; other users 409)
+- [x] No fabricated stock; unverified mappings cannot become stock (BLOCKED rows refused; DB trigger; no seeds)
+
+#### Stage 1 — UI
+Result: NOT APPLICABLE in this session — the user asked for backend only; the G-07 confirmation screen is pending.
+
+#### Stage 2 — Backend
+Result: COMPLETE. Migration 000024; routes POST `/opening-stock-imports/{id}/approval`, POST/GET
+`/opening-stock-imports/{id}/commit`; `OPENING_STOCK_APPROVED_STATUSES` (default empty); ADR-031, OQ-49. Checks and
+tests: `docs/evidence/G-07/verification.txt`.
+
+#### Stage 3 — API integration
+Result: NOT STARTED (frontend). The UI contract tests (openingstock, stock timeline, vehicles) fail until the frontend
+adopts the new fields/values (`approval`, `commit`, `OPENING_BALANCE`, `OPENING_STOCK`, `source.openingStock*`).
+
+#### Stage 4 — Browser testing
+Result: NOT APPLICABLE (no screen in this session).
+
+#### Files changed
+New: `migrations/000024_opening_stock_import_commit.{up,down}.sql`, `internal/modules/openingstock/{commit.go,
+commit_store.go,commit_test.go,commit_integration_test.go}`, `docs/evidence/G-07/verification.txt`.
+Modified: `internal/modules/openingstock/{store.go,service.go,http.go,export_test.go,harness_test.go,
+preview_integration_test.go}`, `internal/modules/access/policy.go`, `internal/modules/stock/{types.go,ledger.go,
+timeline.go,timeline_http.go,reconcile.go}`, `internal/modules/vehicles/{types.go,pgstore.go,service.go,rules_test.go}`,
+`internal/httpx/response.go`, `internal/config/config.go`, `cmd/api/main.go`, `.env.example`, `docs/openapi/*`,
+`docs/{ARCHITECTURE_DECISIONS,API_CONVENTIONS,TASK_EXECUTION_LOG}.md`; gofmt-only: `internal/server/{server,server_test}.go`.
+
+#### Known issues / pending decisions
+- OQ-47 approved opening statuses; OQ-49 warnings at commit, who approves/commits and segregation; RB-5 grants;
+  A-04 template; H-08 physical reconciliation; OQ-29 cost basis.
+- `e06_test` (throwaway API database) left at version 23 (not migrated without approval).
+
+#### Final status
+INCOMPLETE — backend COMPLETE; frontend pending. Next task not started.
+
+### G-07 — Opening stock import commit and idempotency (frontend)
+
+- **Status:** INCOMPLETE (2026-11-16) — frontend implemented, integrated and browser-tested; not committed. One check
+  fails: the D-08 vehicle contract test, because of a backend OpenAPI defect found here (below) that this frontend
+  task may not fix. Production commits stay blocked by design (OQ-47/OQ-49, RB-5, A-04, H-08).
+- **Prompt:** Prompt B of the G-07 prompt file + the user's G-07 frontend prompt of 2026-11-16.
+- Git at start: `dev` at `b122188`; E-06, E-07, G-06 and G-07 backend uncommitted and preserved (snapshot compared).
+
+#### Acceptance criteria
+- [x] Review shows the server's counts and why a batch cannot be committed; invalid lines are listed, never hidden
+- [x] Approval needs typed reference/date, unticked confirmations ticked by the user, a yes/no date answer and a
+      confirmation dialog; never sent automatically
+- [x] Commit needs approval, no blockers, the commit permission and an explicit confirmation; one request per attempt
+- [x] Unknown outcome → GET …/commit first; retry reuses the key; existing commit shown after reload
+- [x] G-06 preview stays preview-only (statement kept, no commit button; link to the separate page)
+
+#### Stage 1 — UI
+Result: COMPLETE. `/inventory/opening-stock/:batchId/commit` (OpeningStockCommitPage): batch card, 1. Review,
+2. Approval, 3. Commit, result card. Preview page: status badges + "Review, approve and commit" link for holders of
+approve/commit. Vehicle detail: "Opening stock import" provenance link; movement source link.
+
+#### Stage 2 — Backend
+Result: NOT APPLICABLE (G-07 backend done earlier; not modified). Defect found, NOT fixed:
+`internal/modules/vehicles/types.go` `Movement` (VehicleUnitMovement) swag tags still list
+`movementType` RECEIPT…DISPLAY_OFF and `sourceType` GOODS_RECEIPT,PDI_INSPECTION,STAFF_ACTION, while the server sends
+`OPENING_BALANCE` / `OPENING_STOCK` for opening-stock units (MovementTypes/MovementSourceTypes include them).
+Repro: `GET /api/v1/vehicle-units/{id}/stock-movements` for a committed opening-stock unit → `movementType:
+"OPENING_BALANCE"`, absent from docs/openapi. Expected: both enums list the new values (2 struct tags + `make swagger`).
+Effect: `vehiclePages.test.tsx` "matches the server contract … movements" fails.
+
+#### Stage 3 — API integration
+Result: COMPLETE. `api/commit.ts` (approveImport, commitImport with Idempotency-Key, getImportCommit 404→null), hooks
+useImportCommit/useApproveImport/useCommitImport, schemas updated to the server contract (batch approval/commit, spec
+approvedOpeningStatuses, vehicle source openingStock*, OPENING_BALANCE/OPENING_STOCK in timeline and vehicle movements).
+
+#### Stage 4 — Browser testing
+Result: PASS (Playwright desktop + mobile, and a walkthrough in the user's Chrome) on a separate scratch stack
+(API :8198 on scratch database g07_mig, Vite :5198). Evidence: `docs/evidence/G-07/verification-frontend.txt`.
+
+#### Files changed (frontend task)
+New: `ui/src/features/openingstock/{OpeningStockCommitPage.tsx,api/commit.ts,lib/commitFlow.ts,commitWorkflow.test.tsx}`,
+`ui/e2e/opening-stock-commit.e2e.ts`, `docs/evidence/G-07/verification-frontend.txt`.
+Modified: `ui/src/features/openingstock/{api/openingStock.ts,hooks/useOpeningStock.ts,OpeningStockPages.tsx,
+openingStock.test.tsx}`, `ui/src/app/routes.tsx`, `ui/src/features/access/api/access.ts`,
+`ui/src/features/vehicles/{api/vehicleUnits.ts,lib/presentation.ts,VehiclePages.tsx,vehicles.test.tsx,
+vehiclePages.test.tsx,ageing.test.tsx}`, `ui/src/features/stock/{api/timeline.ts,lib/timeline.ts}`,
+`ui/src/features/pdi/pdi.test.tsx` (fixture fields), `docs/{DEVELOPMENT_SETUP,TASK_EXECUTION_LOG}.md`.
+
+#### Known issues / pending decisions
+- Backend OpenAPI defect above (1 failing frontend contract test).
+- OQ-47, OQ-49, RB-5 grants, A-04, H-08 — production commit refused until decided.
+- Vitest default parallelism still load-sensitive (timeouts of heavy tests under load; pass at `--maxWorkers=6`).
+
+#### Final status
+INCOMPLETE — frontend done; one backend annotation fix needed for a green contract suite. Next task not started.
+
+### H-08 — Opening data import and physical reconciliation (readiness + non-mutating preflight)
+
+- **Status:** INCOMPLETE (2026-11-17) — readiness audit and read-only reconciliation preflight implemented, tested and
+  browser-verified; not committed. H-08 acceptance criteria are NOT met and cannot be until the client supplies the
+  real opening-stock file and a signed physical count and the owner decides OQ-47, OQ-49, OQ-50, A-04 and RB-5.
+- **Prompt:** prompt-pack/Maa_Ambey_Claude_Code_Task_Prompts/07_QA_Operations/H_08_opening-data-import-and-physical-reconciliation.md
+  (+ the user's H-08 readiness/preflight prompt of 2026-11-17, which limits scope to a non-mutating preflight).
+- Git at start: `dev` at `ff54fa8`; `ff54fa8` exists on `dev` and contains E-06, E-07, G-06, G-07 (104 files,
+  migrations 000021–000024); only `docs/reports/` untracked (preserved, not touched).
+- **Discrepancy noted:** this log still describes E-06/E-07/G-06/G-07 as "uncommitted" — they were committed in
+  `ff54fa8`. The G-07 frontend's failing D-08 contract test (OpenAPI enum defect) is fixed in `ff54fa8`
+  (`vehicles/types.go` lists OPENING_BALANCE/OPENING_STOCK; Vitest 438/438 pass). Their statuses were not edited here.
+
+#### Dependencies
+| Dependency | Verified status | Evidence |
+| --- | --- | --- |
+| G-06 | COMPLETE (technical), committed `ff54fa8` | preview tests pass; reused `Validate`, `Parse`, `CollectRefs` |
+| G-07 | backend + frontend done, committed; production commit blocked by design | commit tests pass; reused `sameSource`, `rowGate`, `storedRows`, `readLookups` |
+| D-04 | COMPLETE | vehicles tests pass |
+| E-06 | COMPLETE (grant pending) | reconciliation Go + E2E pass |
+
+#### Acceptance criteria
+- [ ] No unapproved opening stock is treated as verified — preflight never treats anything as verified (warnings not
+      accepted, unverified catalogue separate); full criterion needs the real import (BLOCKED)
+- [ ] Duplicates are resolved — duplicates detected and reported (file, inventory, open receipt); resolution needs the
+      real file (BLOCKED)
+- [ ] Physical-count discrepancy sign-off is recorded — no count format/storage exists (OQ-50, BLOCKED)
+- [x] (this scope) Preflight is read only, repeatable, permission-checked, reuses G-07 checks, never approves/commits
+
+#### Stage 1 — UI
+Result: COMPLETE (built after the backend, on the real API). `/inventory/opening-stock/:batchId/preflight`
+(`OpeningStockPreflightPage.tsx`), link from the preview; states: permission check/denied, loading, API error + retry,
+integrity failed, rejected/committed (rows not checked), empty exceptions, filtered-empty; CSV download of exceptions.
+
+#### Stage 2 — Backend
+Result: COMPLETE. Route `GET /opening-stock-imports/{id}/preflight`; `preflight.go`, `preflight_store.go`;
+Repository `PreflightSnapshot`; no migration, no permission, no config. ADR-032, OQ-50.
+
+#### Stage 3 — API integration
+Result: COMPLETE. `api/preflight.ts` (Zod; `nonMutating: true` required, counts must add up), `usePreflight`,
+OpenAPI contract test.
+
+#### Stage 4 — Browser testing
+Result: PASS (Playwright 6/6 desktop + mobile; visible walkthrough in the user's Chrome). G-06 main E2E not
+re-verified (fixture precondition). Evidence: `docs/evidence/H-08/verification.txt`.
+
+#### Files changed
+New: `internal/modules/openingstock/{preflight.go,preflight_store.go,preflight_test.go,preflight_integration_test.go}`,
+`ui/src/features/openingstock/{OpeningStockPreflightPage.tsx,api/preflight.ts,preflight.test.tsx}`,
+`ui/e2e/opening-stock-preflight.e2e.ts`, `docs/evidence/H-08/verification.txt`.
+Modified: `internal/modules/openingstock/{store.go (interface),http.go (route),export_test.go}`, `docs/openapi/*`,
+`ui/src/features/openingstock/{hooks/useOpeningStock.ts,lib/labels.ts,OpeningStockPages.tsx (link)}`,
+`ui/src/app/routes.tsx`, `docs/{ARCHITECTURE_DECISIONS,API_CONVENTIONS,DEVELOPMENT_SETUP,TASK_EXECUTION_LOG}.md`.
+
+#### Known issues / pending decisions
+- OQ-50 (real file, physical count format/storage/sign-off, discrepancy resolution), OQ-47, OQ-49, A-04, RB-5.
+- Scratch database `h08_scratch` and its test users remain on the local PostgreSQL (throwaway; drop when not needed).
+
+#### Final status
+INCOMPLETE — readiness + preflight done; H-08 blocked on client data and owner decisions. Next task not started.
+
+### G-06 E2E fixture repair + H-08 regression (2026-11-17; user-requested; not a registry task)
+
+- H-08 preflight committed as `408c18d` (on user request). This follow-up is uncommitted.
+- **Root cause:** `e2e/opening-stock.e2e.ts` borrowed the first existing vehicle unit for its "already registered"
+  line and fell back to the literal chassis `NO-EXISTING-UNIT` when none existed; on a fresh database that line is
+  VALID (2 valid instead of 1, 2 duplicates instead of 3) and both main runs failed.
+- **Fix (test only):** new `e2e/receivedUnit.ts` registers a test-owned unit through the supported D-02 → D-03 →
+  D-07 path (PO, second-user approval, goods receipt, posting) using the documented `E2E_PO_*` fixture; the G-06
+  test uses that chassis and takes its row counts afterwards. Assertions unchanged. No production code, rules,
+  migrations or grants changed. Posted stock is append-only, so the test unit is not deleted.
+- Also fixed: a lint error in the committed `e2e/opening-stock-preflight.e2e.ts` (unnecessary `??`), missed earlier
+  because that file did not exist when lint last ran in the H-08 session.
+- Results: G-06 E2E 4/4 (alone, twice), H-08 E2E 6/6, combined G-06 + H-08 + E-06 14/14; Vitest 438/438; Go unit +
+  integration all packages ok; typecheck, lint, format, build, swagger-check, OpenAPI drift ok. G-07 and E-07 E2E not
+  run (prerequisites below). Evidence: `docs/evidence/H-08/verification.txt` (addendum).
+- Status: G-06 unchanged (COMPLETE, technical) with its main E2E now re-verified; H-08 unchanged (INCOMPLETE).
+
+### G-06 E2E prerequisite modes and data lifecycle (2026-11-17; user-requested; not a registry task)
+
+- Fixture repair committed as `12ec125` (on user request). This hardening is uncommitted.
+- CI (`.github/workflows/ci.yml`) has no E2E job; Playwright runs only against a hand-started stack. Convention
+  reused: Go integration tests skip without a DB URL unless `REQUIRE_INTEGRATION_TESTS=1`.
+- Change: `e2e/support.ts` `requirePrerequisites`/`unset` — missing variables skip locally (named in the skip
+  reason) and fail with `REQUIRE_E2E_FIXTURES=1`; G-06's two tests use it; `receivedUnit.ts` fails with an
+  actionable message when the named fixture is absent from the database. Default local behaviour unchanged (skip).
+- Data lifecycle: posted test units are never deleted (append-only); documented disposable database per E2E session.
+- Verified: required mode with `E2E_PO_*` unset → 1 failed with the missing names; local mode → 1 skipped (reported);
+  wrong fixture name → failed with the po-fixture.sql pointer; required mode with fixtures: G-06 4/4 twice,
+  G-06 + H-08 + E-06 14/14 (0 skipped). Vitest openingstock 48/48; Go unit ok; integration openingstock, receiving,
+  vehicles, purchasing, stock ok; vet, swagger-check, OpenAPI drift, typecheck, lint, format, build ok.
+- Not done: no CI E2E job added (needs a full stack + fixture in CI — a separate decision). G-07/E-07 E2E not run.
+
+### CI-01 — Automated Playwright E2E pipeline (2026-11-17; user-requested; not a registry task)
+
+- **Status:** COMPLETE locally; the GitHub Actions run itself is PENDING (no push; Actions cannot run here). Uncommitted.
+- Git at start: `dev` at `7423d11` (`408c18d`, `12ec125` present); only `docs/reports/` untracked. The prompt
+  assumed the G-06 hardening was uncommitted — it was already committed as `7423d11`.
+- Audit: `ci.yml` had backend (Go + PostgreSQL service) and frontend jobs, no browser tests; no scripts directory.
+- Added: job `e2e` in `.github/workflows/ci.yml`; `scripts/e2e/setup-ci-database.sh`,
+  `scripts/e2e/opening-stock-fixture.sql`, `scripts/e2e/check-playwright-results.mjs`. Changed (test only):
+  `ui/e2e/support.ts` (`unsetWhenRequired`), `ui/e2e/opening-stock-preflight.e2e.ts` and
+  `ui/e2e/reconciliation.e2e.ts` (their `test.skip` calls → `requirePrerequisites`, so strict mode cannot skip
+  them; local behaviour unchanged), `.gitignore`, `ui/.prettierignore`, `docs/DEVELOPMENT_SETUP.md`.
+- Local simulation of the job (fresh database `e2e_ci_local`, clean environment, the same script, API variables,
+  readiness commands, test command and gate): 14 passed, 0 failed/flaky/skipped, gate ✓; then the database was
+  dropped. Gate negative checks: strict + missing variable → failed with the variable named; local mode → skipped
+  → gate ✗; strict + missing pending-brand → failed. Setup refuses `maa_ambey_inventory`.
+- Checks: workflow YAML parses (Ruby); bash -n ok; Go vet, unit, integration (openingstock, stock, receiving),
+  swagger-check, OpenAPI drift ok; UI typecheck, lint, format, build, e2e tsc ok; Vitest 438/438.
+- Excluded: G-07 and E-07 browser tests (prerequisites not approved).
+
+#### CI-01 hardening audit (2026-11-17)
+- Confirmed defect fixed: `${{ job.services.postgres.id }}` was in the job-level `env`, where GitHub does not
+  provide the `job` context (only in steps) — the workflow would have been rejected; moved to the test step's `env`.
+- Fixed: the results gate ran under `always()` and added a second, misleading "cannot read report" failure when an
+  earlier step failed or the run was cancelled; now `!cancelled() && steps.playwright.outcome != 'skipped'`.
+- Efficiency: build once (`make build-backend`) before the setup script, which now uses the built CLIs
+  (`E2E_BIN_DIR=bin`) instead of ~30 `go run` invocations (local warm cache: 4.9 s → 1.2 s; larger on a cold runner).
+- Hardening: setup checks for `psql`/`openssl` and missing binaries with actionable messages.
+- Local re-verification (fresh `e2e_ci_local`, clean env, no Go on PATH for setup): 14 passed, 0 failed/flaky/
+  skipped, gate ✓, job-summary table written; gate fails on a missing report and on strict missing `E2E_PO_SUPPLIER`;
+  guard refuses `maa_ambey_inventory`; no test password or DB password in API/Vite logs; database dropped after.
+- Remote (re-checked at release review): `origin/dev` = `7423d11` (the H-08/G-06 commits are pushed; local `dev` 0 ahead,
+  0 behind); CI-01 is uncommitted; `origin/main` = `4ad8413` (a `dev` → `main` PR would carry 19 commits); no open PR;
+  the latest GitHub run (2026-10-27) predates the `e2e` job. REMOTE VERIFICATION PENDING.
 
 <!-- Copy this template for each started task. Update after every stage. -->
 

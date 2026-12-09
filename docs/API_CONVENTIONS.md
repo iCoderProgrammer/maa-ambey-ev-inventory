@@ -328,8 +328,41 @@ stock (`stockPosted: false`); posting is D-07.
   line), or 403 `OVER_RECEIPT_NOT_AUTHORISED` when the reason comes from a caller without the permission (audited
   `DENIED`). An authorisation stays while it covers the received quantity.
 - Errors also: 409 `DUPLICATE` (details per unit), `VERSION_CONFLICT`, `INVALID_STATE` (not a draft, or the PO is no
-  longer receivable); 404; 422 `VALIDATION_FAILED`. No DELETE and no posting route. Audited:
+  longer receivable); 404; 422 `VALIDATION_FAILED`. No DELETE. Audited:
   `goods_receipt.created|saved|over_receipt_authorised|cancelled|document_added`.
+
+### Posting a goods receipt (D-07)
+
+Rules: ADR-025. Schema: migration 000020.
+
+| Route | Permission | Notes |
+| --- | --- | --- |
+| `POST /goods-receipts/{id}/post` | `goods_receipts.post` + `goods_receipts.view` | `GoodsReceiptPostInput` → 200 `GoodsReceiptPostResult`; `Idempotency-Key` + `X-CSRF-Token` required |
+
+- `GoodsReceiptPostInput`: `version` (the receipt's current version, required), `locationId` (where the goods were
+  received: an active location in the caller's scope, required). Unknown fields (`status`, `postedBy`, …) are 422.
+- `GoodsReceiptPostResult` = `receipt` (`GoodsReceiptDetail`, now `POSTED`, `stockPosted: true`, `postedBy`, `postedAt`,
+  `locationId|Code|Name`, `version + 1`, `purchaseOrderStatus` after posting, history ending with `POSTED`) +
+  `vehicleUnits` (`[{vehicleUnitId, unitNumber, goodsReceiptUnitId, chassisNumber, status}]`, one per ACCEPTED unit,
+  in PO line / unit order; `status` `RECEIVED_PENDING_PDI` at posting, as it is now on a replay).
+- `GoodsReceipt` gains `locationId`, `locationCode`, `locationName` (null until posted). `actions.post` is true for a
+  draft of a receivable PO when the caller holds both permissions (the server re-checks everything).
+- Effects (one transaction): vehicle units + RECEIPT movements + `vehicle_unit.registered` audits; PO lines
+  `receivedQuantity += receivedQuantity`; PO `PARTIALLY_RECEIVED` / `RECEIVED` with a `GOODS_RECEIVED` PO history entry
+  when the status changes; receipt `POSTED` (immutable) with a `POSTED` history entry; audit `goods_receipt.posted`
+  (summary: number, PO, PO status from/to, location, received/accepted/rejected, vehicleUnitsRegistered). Rejected
+  units create no vehicle. Nothing becomes saleable (PDI follows).
+- Replay: the same user, key and request (receipt, version, location) → the first result, 200,
+  `Idempotent-Replayed: true`, nothing written again (concurrent repeats wait and replay). Same key, other request or
+  other receipt → 409 `IDEMPOTENCY_KEY_REUSED`. A refused or failed attempt does not use up its key.
+- Errors: 401; 403 `FORBIDDEN`/`CSRF_FAILED`; 404 `NOT_FOUND`; 409 `VERSION_CONFLICT`, `INVALID_STATE` (already posted,
+  cancelled, PO no longer receivable), `POSTING_BLOCKED` (details `lines` — nothing received; `lines[i].units` — not
+  every received unit captured; `lines[i].receivedQuantity` — above what the PO line has left without an authorised
+  over-receipt; `i` = position in the receipt detail's `lines`), `DUPLICATE` (`lines[i].units[j].chassisNumber` on
+  another open/posted receipt), `DUPLICATE_IDENTIFIER` (same path; already a registered vehicle),
+  `IDEMPOTENCY_KEY_REUSED`; 415; 422 `VALIDATION_FAILED` (`version`, `locationId`, `Idempotency-Key`). Refusals for
+  content, state or identifiers are audited `goods_receipt.posted` DENIED. A 5xx means nothing was posted.
+- Purchase order history: `action` may now be `GOODS_RECEIVED` (`fromStatus` → `toStatus`, `note` = GRN number).
 
 ## Vehicle units (D-04)
 
@@ -340,18 +373,36 @@ movement ledger (E-01, below).
 
 | Route | Permission | Notes |
 | --- | --- | --- |
-| `GET /vehicle-units` | `vehicle_units.view` | `VehicleUnitPage`; newest first; `q` matches `unitNumber` and the normalised chassis/frame, motor, battery and charger identifiers (trimmed, upper-cased, substring); filters `status` (13 INV-005 values), `brandId`, `variantId`, `supplierId`, `purchaseOrderId`, `goodsReceiptId`, `locationId`; `page` ≥ 1, `limit` 1–100 (default 25) |
-| `GET /vehicle-units/{id}` | `vehicle_units.view` | `VehicleUnitDetail` = `VehicleUnit` + `source` (supplier, PO + line, GRN + line + captured unit, `supplierReference`, `receivedDate`) + `events` (append-only; each with `sourceType`, `sourceId`, `sourceReference` e.g. the GRN number) |
+| `GET /vehicle-units` | `vehicle_units.view` | `VehicleUnitPage`; `q` matches `unitNumber` and the normalised chassis/frame, motor, battery and charger identifiers (trimmed, upper-cased, substring; `%`/`_` literal); filters `status` (13 INV-005 values), `saleable`, `brandId`, `modelId` (D-08), `variantId`, `supplierId`, `purchaseOrderId`, `goodsReceiptId`, `locationId`, `receivedFrom`/`receivedTo` (inclusive `YYYY-MM-DD`, D-08), `minAgeDays`/`maxAgeDays` (inclusive whole days since `receivedDate`, 0–36500, D-08) — all combine with AND; `sort` (D-08) `-createdAt` (default) · `createdAt` · `-receivedDate` · `receivedDate` · `unitNumber` · `-unitNumber`, each ending with the unit id (stable pages); `page` ≥ 1, `limit` 1–100 (default 25) |
+| `GET /vehicle-units/{id}` | `vehicle_units.view` | `VehicleUnitDetail` = `VehicleUnit` + `source` (supplier, PO + line, GRN + line + captured unit, `supplierReference`, `receivedDate`) + `events` (registration history; each with `sourceType`, `sourceId`, `sourceReference` e.g. the GRN number) + `documents` + `documentsHidden` (D-08, below) |
+| `GET /vehicle-units/{id}/stock-movements` | `vehicle_units.view` | D-08. `VehicleUnitMovementPage` of `VehicleUnitMovement`: the unit's ledger entries (read-only), `order=asc` (default, ledger sequence) or `desc`; `page` ≥ 1, `limit` 1–100 (default 50). Out-of-scope or unknown unit 404; 422 on `order`, `page`, `limit` |
 
 - `VehicleUnit`: `id`, `unitNumber` (`MAE-VEH-000001`, format pending OQ-28), `status`, brand/model/variant ids and
   names, `chassisNumber`/`chassisNormalised`, `motorSerial`, `batterySerial`, `chargerSerial` (all nullable: nothing is
   mandatory while `RECEIVED_PENDING_PDI`), `locationId`/`locationCode`/`locationName` (nullable, OQ-24), `sourceType`
   (`GOODS_RECEIPT`), `supplierId`/`supplierName`, `receivedDate`, `unitCost` (decimal string) + `costCurrency`
-  (`INR`) — both **null with `costHidden: true`** without `vehicle_units.cost.view` — `version`, timestamps.
+  (`INR`) — both **null with `costHidden: true`** without `vehicle_units.cost.view` — `version`, timestamps, and
+  `ageDays` (D-08: whole days since `receivedDate`, database date; ageing policy/buckets are E-07). No colour: units
+  carry none (not captured on receipt), so there is no colour filter.
+- `documents` (D-08): metadata of the files about the unit that the caller may open, oldest first —
+  `attachmentId`, `sourceType` (`GOODS_RECEIPT` | `PDI_INSPECTION`), `sourceId`, `sourceReference` (GRN / PDI number),
+  `documentType` (`DELIVERY_CHALLAN`, `SUPPLIER_INVOICE`, `PHOTO`, `OTHER`, or `PDI_EVIDENCE`), `fileName`,
+  `contentType`, `sizeBytes`, `createdAt`. Filtered by the attachment rule itself (`attachments.CanSee`: `attachments.view`,
+  the file's location in scope, `goods_receipts.view` for receipt documents), so every listed file is one
+  `GET /attachments/{id}/link` / `/content` will serve. No storage key or URL. Without `attachments.view` the list is
+  empty and `documentsHidden: true`.
+- `VehicleUnitMovement` (D-08): `id`, `movementType` (`RECEIPT`, `PDI_PASS`, `QUALITY_HOLD`, `REJECT`, `DISPLAY_ON`,
+  `DISPLAY_OFF`), `fromStatus` (null for the receipt), `toStatus`, `from…`/`toLocationId`/`Code`/`Name` (code and name
+  null for a location outside the caller's scope), `sourceType` (`GOODS_RECEIPT` | `PDI_INSPECTION` | `STAFF_ACTION`),
+  `sourceId`/`sourceReference` (GRN or PDI inspection; null for a staff action), `actorId`, `actorName`, `note`,
+  `createdAt` (server time). No cost. The cross-unit movement timeline and its filters are E-02 (ADR-026).
 - Location scope: units without a location are visible to every viewer; a unit at a location needs it in the caller's
   scope (list filtered; detail 404; a `locationId` filter outside the scope is 422 `VALIDATION_FAILED` on `locationId`).
 - Errors: 401, 403 `FORBIDDEN`, 404 `NOT_FOUND` (unknown/invalid id, or out of scope), 422 `VALIDATION_FAILED`
-  (`q`, `status`, the id filters, `page`, `limit`). No POST/PUT/PATCH/DELETE (405).
+  (`q`, `status`, `saleable`, the id filters, `receivedFrom`, `receivedTo` (also before `receivedFrom`), `minAgeDays`,
+  `maxAgeDays` (also below `minAgeDays`), `sort`, `page`, `limit`). No POST/PUT/PATCH/DELETE (405).
+- `saleable=true` (D-06) lists only `AVAILABLE` units (INV-006); `saleable=false` every other status (pending PDI,
+  `QUALITY_HOLD`, `REJECTED`, `DISPLAY`, …). `VehicleUnit` itself is unchanged.
 - The referenced PO, receipt and receipt documents open through their own routes and permissions.
 - Audited (by posting, D-07): `vehicle_unit.registered` (summary without the cost).
 
@@ -410,18 +461,57 @@ vehicle unit's stock state is one append-only movement; inserting it is what cha
   `VALIDATION_FAILED` (`version`, `note`, `Idempotency-Key`). A refused request writes nothing and does not use up its key.
 - Atomic: the movement, the unit's new status and `version + 1`, and the audit event `vehicle_unit.moved` (summary:
   `movementId`, `movementType`, `status` from/to, `locationId`, `version`) commit together or not at all.
-- No route writes an arbitrary movement or status, or edits/deletes one. Listing movements is E-02.
+- No route writes an arbitrary movement or status, or edits/deletes one. Listing movements: see the timeline (E-02) below.
 
 Internal callers (inside their own transaction; they check their own permission):
 
 - `stock.MoveUnit(ctx, tx, actor, scope, MoveRequest{UnitID, Type, ExpectedVersion, IdempotencyKey, Note, RequestID})`
   for the PDI moves `PDI_PASS` (RECEIVED_PENDING_PDI → AVAILABLE), `QUALITY_HOLD` (RECEIVED_PENDING_PDI → QUALITY_HOLD)
-  and `REJECT` (QUALITY_HOLD → REJECTED), owned by D-06. Errors: `ErrNotFound`, `ErrVersionConflict`,
+  and `REJECT` (QUALITY_HOLD → REJECTED), owned by D-06 (which sets `MoveRequest.Source` =
+  `{PDI_INSPECTION, inspection id, inspection number}`; a source on any other movement type is 422). Errors: `ErrNotFound`, `ErrVersionConflict`,
   `*InvalidStateError`, `ErrChassisRequired`, `ErrIdempotencyKeyReused`, `*ValidationError`; on `stock.IsKeyRace(err)`
   roll back and call `stock.Replay`. Roll back on any error.
 - `stock.RecordReceipt` is called by `vehicles.RegisterFromReceiptUnit`: receipt posting (D-07) gets the `RECEIPT`
   movement (0 → 1, none → RECEIVED_PENDING_PDI, source the goods receipt) by registering the unit, in the same
   transaction that marks the receipt POSTED and updates PO quantities. D-07 keeps its own posting `Idempotency-Key`.
+
+## Stock movement timeline (E-02)
+
+Rules: ADR-027. Package `internal/modules/stock` (`timeline.go`). Read-only: the ledger exactly as recorded, across
+items and locations. No migration; no new permission.
+
+| Route | Permission | Notes |
+| --- | --- | --- |
+| `GET /stock-movements` | `vehicle_units.view` or `stock.parts.view` | paginated list, filters below |
+| `GET /stock-movements/{id}` | `vehicle_units.view` or `stock.parts.view` | one entry, same visibility and shaping |
+
+- Rows: `VEHICLE_UNIT` movements need `vehicle_units.view` and a unit whose **current** location is in the caller's
+  scope or that has none yet (the D-04/D-08 rule, so the timeline never shows a unit the vehicle screens hide);
+  `STOCK_ITEM` movements need `stock.parts.view` at a location in scope (the E-04 rule). Per-user brand scope does not
+  exist yet (RB-5).
+- Filters (AND): `itemType` (`VEHICLE_UNIT`, `STOCK_ITEM`), `vehicleUnitId`, `stockItemId` (not with `vehicleUnitId`),
+  `q` (substring of unit number, chassis/frame or SKU code; case-insensitive; ≤ 100), `movementType` (the 9 ledger
+  types), `sourceType` (`GOODS_RECEIPT`, `PDI_INSPECTION`, `STAFF_ACTION`, `SUPPLIER_DELIVERY`, `STOCK_COUNT`),
+  `sourceReference` (case-insensitive **exact**; ≤ 100), `actorId`, `locationId` (the movement's location; outside the
+  scope is 422, never dropped), `from` (inclusive) / `to` (exclusive) as **RFC 3339 instants with an offset** (the
+  client converts its calendar day; the server assumes no business time zone), `order` `desc` (default) | `asc`,
+  `page` (≥ 1), `limit` (1–100, default 25). Invalid values are 422 `VALIDATION_FAILED` with `details[].field`.
+- Order: the ledger sequence (`seq`, unique), so pages are stable; `createdAt` is the server time of the transaction.
+  Count and page use one WHERE; every join is to one row, so no movement repeats.
+- 200 `TimelineMovementPage` = `items`, `page`, `limit`, `total`. `TimelineMovement`: `id`, `itemType`, `movementType`,
+  `createdAt`, `vehicleUnit` (`id`, `unitNumber`, `chassisNumber`) or `stockItem` (`id`, `sku`, `name`),
+  `quantityBefore`/`quantityAfter` (decimal strings), `uom` (parts), `fromStatus`/`toStatus` (vehicles; `fromStatus`
+  null on a receipt), `fromLocation*`/`toLocation*` (`Id`, `Code`, `Name`), `sourceType`, `sourceId`, `sourceReference`,
+  `sourceHidden`, `supplierId`/`supplierName`, `reason`, `note`, `actorId`, `actorName` (display name only).
+- Linked records: a visible movement does **not** open its source. `sourceHidden: true` (and `sourceId`,
+  `sourceReference`, `reason`, `note` null) when the caller may not open the source: a goods receipt without
+  `goods_receipts.view`, a stock count without `stock.adjustment.view`. A hidden reference never matches
+  `sourceReference`, so it cannot be probed. PDI inspections are readable with `vehicle_units.view` (D-06); supplier
+  challan numbers carry no linked record (E-04). Supplier fields need `suppliers.view`. A location outside the scope
+  keeps its ID, code/name null. No cost, price, document, storage key, idempotency key or request hash is returned.
+- Errors: 401; 403 `FORBIDDEN` (neither permission); 404 `NOT_FOUND` (detail: unknown or malformed ID, or a movement
+  the caller may not see — its existence is not revealed); 422 `VALIDATION_FAILED`.
+- `GET /vehicle-units/{id}/stock-movements` (D-08) and `GET /stock-items/{id}/stock-movements` (E-04) are unchanged.
 
 ## Spare part and accessory SKUs (E-03)
 
@@ -455,6 +545,261 @@ stock, a balance or a movement (E-04). No DELETE (405).
   415; 422 `VALIDATION_FAILED`.
 - Audited in the same transaction: `stock_item_category.created/updated/archived`, `stock_item.created/updated/archived`
   (summaries: SKU, name, category, uom, tracking mode, reorder level, supplier IDs, compatibility keys, reason).
+
+## Parts receipts and issues (E-04)
+
+Rules: ADR-022. Schema: migration 000017 (`stock_item_balances`; `stock_movements` STOCK_ITEM rows). Package
+`internal/modules/stock`. Balances are computed by the server and change only through these posts.
+
+| Route | Permission | Notes |
+| --- | --- | --- |
+| `GET /stock-items/{id}/balances` | `stock.parts.view` | `[PartsBalance]` at the caller's locations (a location never stocked has no row = 0) |
+| `GET /stock-items/{id}/stock-movements` | `stock.parts.view` | `PartsMovementPage`, newest first; `locationId` (in scope), `type` (`PARTS_RECEIPT`/`PARTS_ISSUE`), `page`, `limit` |
+| `POST /stock-items/{id}/receipts` | `stock.parts.receive` + `suppliers.view` | `PartsReceiptInput` → `PartsResult` |
+| `POST /stock-items/{id}/issues` | `stock.parts.issue` | `PartsIssueInput` → `PartsResult` |
+
+- Posts need `Idempotency-Key` (8–100 `[A-Za-z0-9_-]`, per user, shared with vehicle movements) and `X-CSRF-Token`.
+- `PartsReceiptInput`: `locationId`, `quantity` (decimal string > 0, ≤ 3 decimals), `uom` (= the SKU's unit),
+  `supplierId` (not archived), `sourceReference` (challan/invoice no., ≤ 100), `note?` (≤ 500).
+- `PartsIssueInput`: `locationId`, `quantity`, `uom`, `reason` (required, ≤ 300), `sourceReference?`, `note?`.
+  Unknown fields (`balance`, `quantityAfter`, `actorId`, `supplierId` on an issue, …) are 422.
+- `PartsResult` = `movement` (`PartsMovement`: `id`, `stockItemId`, `sku`, `movementType`, `locationId/Code/Name`,
+  `uom`, `quantity`, `quantityBefore`, `quantityAfter` (decimal strings, 3 decimals), `sourceType`, `supplierId`,
+  `supplierName` (null without `suppliers.view`), `sourceReference`, `reason`, `note`, `actorId`, `actorName`,
+  `createdAt`) + `balance` (`PartsBalance`: SKU, location, `uom`, `quantity`, `version`, `updatedAt`).
+- Replay: same key and same request → the first result, 200, `Idempotent-Replayed: true` (balance as it is now).
+- Errors: 401; 403 `FORBIDDEN`/`CSRF_FAILED`; 404 `NOT_FOUND` (SKU); 409 `INSUFFICIENT_STOCK` (field `quantity`; nothing
+  changed), `TRACKING_NOT_SUPPORTED` (SERIAL SKU), `INVALID_STATE` (archived SKU), `IDEMPOTENCY_KEY_REUSED`; 415; 422
+  `VALIDATION_FAILED` (`locationId` invalid/unknown/inactive/out of scope, `quantity`, `uom` wrong unit, `supplierId`
+  unknown/archived, `sourceReference`, `reason`, `note`, `Idempotency-Key`). Refused requests write nothing.
+- Audited in the same transaction: `stock_item.received`, `stock_item.issued` (movement, location, unit, quantity,
+  balance from/to, supplier, reference, reason).
+
+## Stock counts and adjustment approval (E-05)
+
+Rules: ADR-023. Schema: migration 000018 (`stock_counts`, `stock_count_lines`; `stock_movements` `COUNT_ADJUSTMENT`
+rows). Package `internal/modules/stock` (`counts*.go`). A count is the adjustment request; stock changes only when a
+different person approves it.
+
+| Route | Permission | Notes |
+| --- | --- | --- |
+| `GET /stock-counts` | `stock.adjustment.view` | `StockCountPage` (no lines), newest first; `status`, `locationId` (in scope), `page`, `limit`; `status=SUBMITTED` = approval queue |
+| `GET /stock-counts/{id}` | `stock.adjustment.view` | `StockCount` with `lines` |
+| `POST /stock-counts` | `stock.adjustment.create` | `StockCountCreateInput` (`locationId`, `note?`) → 201 `StockCount` (DRAFT); `Idempotency-Key` |
+| `POST /stock-counts/{id}/lines` | `stock.adjustment.create` | `StockCountLineInput` → `StockCount`; DRAFT only |
+| `POST /stock-counts/{id}/submit` | `stock.adjustment.create` | `StockCountVersionInput` → `StockCount` (SUBMITTED) |
+| `POST /stock-counts/{id}/approve` | `stock.adjustment.approve` | `StockCountApproveInput` (`version`, `note?`) → `StockCount` (APPROVED); `Idempotency-Key` |
+| `POST /stock-counts/{id}/reject` | `stock.adjustment.approve` | `StockCountRejectInput` (`version`, `reason`) → `StockCount` (REJECTED); `Idempotency-Key` |
+
+- Mutations need `X-CSRF-Token`; every mutation except create needs the count's current `version` (409
+  `VERSION_CONFLICT` otherwise). Counts at locations outside the caller's scope are 404 (creating one there is 422).
+- `StockCountLineInput`: `version` + either `stockItemId`, `observedQuantity` (decimal string ≥ 0, ≤ 3 decimals),
+  `uom` (= the SKU's unit) or `vehicleUnitId` (a unit recorded at the count's location), `found` (bool); `reason`
+  (≤ 300) is required when the observed value differs from the expected one. Re-recording the same item replaces the
+  line (DRAFT only). Unknown fields (`expectedQuantity`, `variance`, `status`, …) are 422.
+- `StockCount`: `id`, `countNumber` (`SC-000001`), `locationId/Code/Name`, `status` (`DRAFT`/`SUBMITTED`/`APPROVED`/
+  `REJECTED`), `approvalPolicy` (`APPROVER_REQUIRED`), `note`, `createdBy/Name/At`, `submittedBy/Name/At`,
+  `decidedBy/Name/At`, `decisionNote` (approval note or rejection reason), `lineCount`, `varianceLines`, `version`,
+  `updatedAt`, `lines`.
+- `StockCountLine`: `id`, `itemType` (`STOCK_ITEM`/`VEHICLE_UNIT`), `stockItemId`, `sku`, `itemName`, `uom` or
+  `vehicleUnitId`, `unitNumber`, `expectedStatus`, `found`; `expectedQuantity`, `observedQuantity`, `variance`
+  (decimal strings, 3 decimals; server-computed), `reason`, `stockChanged` (undecided counts: the balance/unit moved
+  since the line was recorded), `outcome` (`PENDING`, `NO_CHANGE`, `POSTED`, `DISCREPANCY_RECORDED`, `NOT_POSTED`),
+  `postedMovementId`, `recordedBy/Name/At`.
+- Approval posts one `COUNT_ADJUSTMENT` movement per parts line with a variance (expected → observed, source
+  `STOCK_COUNT` = the count, reference = count number, reason = the line's). Vehicle lines never move a unit.
+- Decisions: never by the creator, the submitter or anyone who recorded a line (403 `SELF_APPROVAL_NOT_ALLOWED`,
+  audited DENIED). Replay: the same approver, key and body → the decided count, 200, `Idempotent-Replayed: true`,
+  nothing posted again; same key with another body → 409 `IDEMPOTENCY_KEY_REUSED`; any other decision on a decided
+  count → 409 `INVALID_STATE`. Create replays the same way (per creator).
+- Errors: 401; 403 `FORBIDDEN`/`CSRF_FAILED`/`SELF_APPROVAL_NOT_ALLOWED`; 404 `NOT_FOUND`; 409 `VERSION_CONFLICT`,
+  `INVALID_STATE` (wrong status, no lines, archived SKU), `TRACKING_NOT_SUPPORTED` (SERIAL SKU),
+  `STOCK_CHANGED_SINCE_COUNT` (details `lines.<lineId>`: stock moved after those lines were counted; submit: re-record
+  them; approve: nothing posted, audited DENIED — reject and recount), `IDEMPOTENCY_KEY_REUSED`; 415; 422
+  `VALIDATION_FAILED`.
+- Audited in the same transaction: `stock_count.created`, `.line_recorded`, `.submitted`, `.approved`, `.rejected`,
+  and `stock_item.adjusted` per posted movement.
+- `GET /stock-items/{id}/stock-movements` (E-04) keeps listing receipts and issues only; adjustments are read through
+  their count (and the E-02 timeline later).
+
+## PDI checklist and disposition (D-06)
+
+Rules: ADR-024. Schema: migration 000019 (`pdi_checklist_items`, `pdi_inspections`, `pdi_inspection_items`,
+`pdi_inspection_attachments`; `stock_movements` source `PDI_INSPECTION`). Package `internal/modules/pdi`. Client:
+`ui/src/features/pdi/api/pdi.ts` (Zod schemas, frozen `InspectionAction` with its `Idempotency-Key`), hooks
+`hooks/usePdi.ts`, error mapping `lib/pdiErrors.ts`; screens `/procurement/pdi` (awaiting PDI), `/procurement/pdi/holds`,
+`/procurement/pdi/checklist`, `/procurement/pdi/{unitId}`. Evidence uploads send `?locationId=` = the unit's location.
+
+| Route | Permission | Notes |
+| --- | --- | --- |
+| `GET /pdi-checklist-items` | `vehicle_units.view`, `vehicle_units.pdi.record` or `vehicle_units.pdi.checklist.manage` | `PDIChecklistPage`; `status` (`ACTIVE`/`RETIRED`), `brandId` (items that apply to that brand: every-brand + its own), `page`, `limit` (1–100, default 50); active first by `sortOrder`, `code` |
+| `POST /pdi-checklist-items` | `vehicle_units.pdi.checklist.manage` | `PDIChecklistItemCreate` (`code` 2–40 `A-Z0-9_`, upper-cased; `label` ≤ 200; `description?` ≤ 1000; `brandId?`; `sortOrder?` 0–9999) → 201 `PDIChecklistItem`; 409 `DUPLICATE` (`code`, active item in the same brand scope) |
+| `POST /pdi-checklist-items/{id}/retire` | `vehicle_units.pdi.checklist.manage` | `PDIChecklistItemRetire` (`version`, `reason` ≤ 500) → `PDIChecklistItem` (RETIRED); 409 `VERSION_CONFLICT` / `INVALID_STATE` (already retired) |
+| `GET /vehicle-units/{id}/pdi` | `vehicle_units.view` | `PDIOverview` |
+| `POST /vehicle-units/{id}/pdi` | `vehicle_units.pdi.record` | `PDIInspectionCreate` → 201 `PDIRecordResult`; `Idempotency-Key` |
+| `GET /pdi-inspections/{id}` | `vehicle_units.view` | `PDIInspectionDetail` |
+
+- `PDIOverview`: `unit` (`PDIUnitState`: `id`, `unitNumber`, `status`, `brandId`, `locationId`, `version`,
+  `saleable`), `allowedDispositions` (`["PASS","HOLD"]` while `RECEIVED_PENDING_PDI`, `["REJECT"]` while
+  `QUALITY_HOLD`, `[]` otherwise), `canRecord` (caller holds `vehicle_units.pdi.record`), `checklist` (the active
+  `PDIChecklistItem`s that apply to the unit, in order; empty = not configured), `inspections` (`PDIInspection`,
+  newest first).
+- `PDIInspectionCreate`: `version` (the unit's current version, required), `disposition` (`PASS`/`HOLD`/`REJECT`),
+  `items` (`[{checklistItemId, outcome PASS|FAIL, note?}]` — exactly one per applicable item; `note` ≤ 500, required
+  for FAIL), `notes?` (≤ 2000; required for HOLD/REJECT), `attachmentIds` (≤ 20; ≥ 1 for HOLD/REJECT; each the
+  caller's own unlinked upload with the unit's `locationId`). Unknown fields (`status`, `inspectedBy`, `result`, …)
+  are 422: the server derives the movement, statuses, result, actor and time.
+- `PDIRecordResult` = `inspection` (`PDIInspectionDetail`) + `unit` (as it is now). `PDIInspection`: `id`,
+  `inspectionNumber` (`PDI-000001`), `vehicleUnitId`, `unitNumber`, `disposition`, `result` (`ALL_PASSED`,
+  `HAS_FAILURES`, `NOT_CHECKED`), `fromStatus`, `toStatus`, `locationId`, `notes`, `movementId`, `inspectedBy`,
+  `inspectedByName`, `inspectedAt`, `itemCount`, `failedCount`, `evidenceCount`. `PDIInspectionDetail` adds `items`
+  (`lineNo`, `checklistItemId`, `code`, `label`, `outcome`, `note`), `evidence` (`attachmentId`, `originalName`,
+  `contentType`, `sizeBytes`; empty with `evidenceHidden: true` without `attachments.view`).
+- Evidence files: `GET /attachments/{id}` + signed link (B-09); owner `pdi_inspection` needs `attachments.view` and
+  `vehicle_units.view`, within the file's (= the unit's) location.
+- Replay: the same user, key and request → the first inspection, 200, `Idempotent-Replayed: true`, nothing written
+  again (concurrent repeats wait and replay); same key with another request → 409 `IDEMPOTENCY_KEY_REUSED`.
+- Errors: 401; 403 `FORBIDDEN`/`CSRF_FAILED`; 404 `NOT_FOUND` (unknown/invalid id, or the unit outside the caller's
+  scope); 409 `VERSION_CONFLICT`, `INVALID_STATE` (status does not admit the disposition — including the OQ-31 refusals
+  — or no chassis/frame number, INV-002), `PDI_CHECKLIST_NOT_CONFIGURED` (PASS with no applicable item),
+  `IDEMPOTENCY_KEY_REUSED`; 415; 422 `VALIDATION_FAILED` (`version`, `disposition`, `items`,
+  `items[i].checklistItemId|outcome|note`, `notes`, `attachmentIds`, `attachmentIds[i]`, `Idempotency-Key`). A refused
+  request writes nothing and does not use up its key.
+- Atomic: movement (`PDI_PASS`/`QUALITY_HOLD`/`REJECT`, source `PDI_INSPECTION`, reference = inspection number), unit
+  status + version, inspection, outcomes, evidence links, audit `pdi_inspection.recorded` (summary: unit, disposition,
+  result, status from/to, movement, location, counts) and `vehicle_unit.moved`. Refusals for status, missing checklist
+  or chassis are audited `pdi_inspection.recorded` DENIED (entity `vehicle_unit`). Checklist changes are audited
+  `pdi_checklist_item.created` / `.retired`.
+
+## Stock ledger reconciliation (E-06)
+
+`GET /api/v1/stock-reconciliation` — runs the read-only reconciliation now (ADR-028) and returns
+`{ data: ReconciliationReport }`. Requires `stock.reconciliation.view` and `vehicle_units.view` and/or
+`stock.parts.view`; rows follow the item's own view rule and location scope. No body, no CSRF (GET), no write.
+
+- Query (all optional): `itemType` (`VEHICLE_UNIT`|`STOCK_ITEM`), `type` (discrepancy type), `severity`
+  (`HIGH`|`MEDIUM`), `locationId` (in scope), `page` (from 1), `limit` (1–100, default 50).
+- Report: `runId` (log correlation; runs are not stored), `status` (`COMPLETED`), `runAt`, `completedAt`, `durationMs`,
+  `coverage` `{vehicleUnits, parts, allLocations, locationIds}`, `summary` `{vehicleUnitsChecked, partBalancesChecked,
+  recordsChecked, movementsChecked, discrepancies, byType, bySeverity}` (whole run, not the page), `items`, `page`,
+  `limit`, `total` (after filters). Items are ordered HIGH first, then type, then reference.
+- Discrepancy: `reference` (stable across runs: `TYPE:itemId[:locationId][:movementId]`), `itemType`, `type`,
+  `severity`, `vehicleUnit` `{id, unitNumber, chassisNumber}` | `stockItem` `{id, sku, name, uom}`, `brandId`/`brandName`
+  (vehicles), `locationId`/`locationCode`/`locationName` (code/name null outside the scope), `expected` (ledger),
+  `actual` (record), `explanation`, `movementIds` (oldest first), `detectedAt` (= `runAt`).
+- Errors: 401; 403 `FORBIDDEN` (no report permission, or neither item permission); 422 `VALIDATION_FAILED` (`itemType`,
+  `type`, `severity`, `locationId` incl. "is not one of your locations", `page`, `limit`); 500 `INTERNAL_ERROR` (the run
+  failed; nothing changed, no partial report). `Cache-Control: no-store`.
+
+## Stock ageing (E-07)
+
+Ages are calculated by the server on every read (ADR-029); the client never derives an age or a band.
+
+- Every vehicle unit (list and detail) has `ageing`: `status` (`AGED`|`MISSING_ORIGIN`), `originDate`, `originSource`
+  (`GRN`; `OPENING_STOCK` once G-07 exists), `ageDays` (whole days from the origin to the business date `asOf`),
+  `bandKey`/`bandLabel` (null only when no band configuration exists), `missingReason` + `missingExplanation` (when
+  `MISSING_ORIGIN`: no age, no band), `asOf`. The unit's `ageDays` equals `ageing.ageDays` (null without a reliable
+  origin — previously always a number).
+- `GET /vehicle-units` adds `ageingBand` (band key of the current configuration; unknown key → 422) and
+  `originStatus` (`KNOWN`|`MISSING`). `ageingBand`, `minAgeDays`, `maxAgeDays` select only units with a reliable
+  origin; combining any of them with `originStatus=MISSING` → 422.
+- `GET /vehicle-units/ageing-summary` (vehicle_units.view): the list filters without sort/paging →
+  `{asOf, timeZone, configured, bandSet{version,status,source}|null, total, withOrigin, missingOrigin, bands[{key,label,
+  minDays,maxDays,count}], unbanded, missingByReason{}}` with total = withOrigin + missingOrigin and withOrigin = Σ band
+  counts + unbanded.
+- `GET /stock-ageing/configuration` (vehicle_units.view or stock.ageing.configure): `{configured, bandSet|null,
+  timeZone, asOf, boundaryRule}`. Bands: `{key, label, minDays, maxDays|null}`; a band covers minDays ≤ age ≤ maxDays.
+- `POST /stock-ageing/band-sets` (stock.ageing.configure, CSRF): `{expectedVersion, source, bands[]}` → 201 new
+  PROPOSED version; 409 `VERSION_CONFLICT`; 422 field errors (`bands[i].key|label|minDays|maxDays`: start at 0, no gap
+  or overlap, only the last open-ended, unique keys). Audited `stock_ageing.bands_proposed`.
+- `POST /stock-ageing/band-sets/approve` (stock.ageing.configure, CSRF): `{version, reference?}` → 200 APPROVED; 403
+  `SELF_APPROVAL_NOT_ALLOWED` (audited DENIED); 409 `INVALID_STATE` (not the current proposal). Audited
+  `stock_ageing.bands_approved`.
+- Configuration: `BUSINESS_TIME_ZONE` (IANA, default `Asia/Kolkata`).
+
+## Opening stock import preview (G-06)
+
+Preview only (ADR-030): nothing here creates or changes stock. All routes need `stock.import.preview`.
+
+- `GET /opening-stock-imports/specification` → template version, format, firstLine, maxBytes, maxRows,
+  previewTtlHours, columns[{name, required, maxLength, format, description}], stockStatuses, businessDate, timeZone, notes.
+- `GET /opening-stock-imports/template` → `text/csv` attachment `opening-stock-template-OS-IMPORT-1.csv` (marker + header).
+- `POST /opening-stock-imports` (multipart `file`, `Idempotency-Key`, CSRF) → 201 `OpeningStockImportBatch`
+  (status PREVIEWED or REJECTED with `fileIssues[{code,line,column,message}]`); 200 + `Idempotent-Replayed: true` for the
+  same key and file; 409 `IDEMPOTENCY_KEY_REUSED` (same key, other file); 413 `FILE_TOO_LARGE`; 415
+  `UNSUPPORTED_MEDIA_TYPE` (not a UTF-8 text `.csv`, e.g. XLSX); 422 `VALIDATION_FAILED` (`file` missing/empty,
+  `Idempotency-Key`). Batch: id, reference, status, templateVersion, fileName, fileSha256, fileSizeBytes,
+  fileAttachmentId, uploadedById/Name, uploadedAt, businessDate, expiresAt, expired, summary{totalRows, validRows,
+  warningRows, errorRows, blockedRows, canProceedRows, duplicateRows, unresolvedRows, skippedBlankRows}, fileIssues,
+  commitAvailable (always false).
+- `GET /opening-stock-imports` (page, limit ≤100) → the caller's batches (all with every location).
+- `GET /opening-stock-imports/{id}` → batch; another user's batch is 404 unless the caller has every location.
+- `GET /opening-stock-imports/{id}/rows` (status, duplicate, unresolved, page, limit ≤200) → rows in file order:
+  rowNumber (file line), status (VALID|WARNING|ERROR|BLOCKED_UNVERIFIED_MAPPING), canProceed, duplicate, unresolved,
+  source (values as uploaded), normalised (IDs/values for G-07, null when invalid), resolved (display snapshot),
+  issues[{field, code, severity ERROR|BLOCKED|WARNING, message, suggestion?}]. 422 for invalid filters.
+- Example issue: `{"field":"chassis_number","code":"DUPLICATE_CHASSIS_IN_FILE","severity":"ERROR","message":"Chassis/frame CH-1 also appears on line(s) 6 of this file."}`.
+
+## Opening stock import commit (G-07, ADR-031)
+
+Backend only; the confirmation screen is the G-07 frontend. Both write routes need `X-CSRF-Token`.
+
+| Route | Permission | Purpose |
+| --- | --- | --- |
+| `POST /opening-stock-imports/{id}/approval` | `stock.import.approve` | Record the physical-count approval (once) |
+| `POST /opening-stock-imports/{id}/commit` | `stock.import.commit` + `Idempotency-Key` | Commit the batch (once, all lines or none) |
+| `GET /opening-stock-imports/{id}/commit` | preview, approve or commit | The commit (404 until committed) |
+
+`GET /opening-stock-imports`, `/{id}` and `/{id}/rows` now also accept `stock.import.approve` or `stock.import.commit`.
+The batch gains `approval` and `commit` (null until set); `commitAvailable` stays false. The specification gains
+`approvedOpeningStatuses` (empty = every commit refused).
+
+Approval body: `{"physicalCountReference": "…" (1-100), "physicalCountDate": "YYYY-MM-DD" (not after today),
+"mappingsReviewed": true, "duplicatesReviewed": true, "receivedDatesApproved": true|false, "note": "…"|null}` →
+201 `OpeningStockImportApproval`; identical repeat by the approver → 200 + `Idempotent-Replayed: true`.
+
+Commit (no body) → 201 `OpeningStockImportCommit`: `commitId`, `reference` (OSC-…), `batchId`, `batchReference`,
+`batchStatus` (COMMITTED), `unitsCreated`, `units[]` (`rowNumber`, `vehicleUnitId`, `unitNumber`, `status`,
+`movementId`), `committedById/Name`, `committedAt`, `approvalId`, `fileSha256`, `templateVersion`, `sourceType`
+(OPENING_STOCK), `movementType` (OPENING_BALANCE), `replayed`. Same key again → 200, `replayed: true`.
+
+Errors (standard envelope):
+
+| Status | Code | When |
+| --- | --- | --- |
+| 403 | `FORBIDDEN` | permission missing, or a line's location outside the caller's scope |
+| 404 | `NOT_FOUND` | unknown batch, or another user's batch without every location |
+| 409 | `IMPORT_APPROVAL_REQUIRED` | no recorded physical-count approval |
+| 409 | `IMPORT_ALREADY_APPROVED` | a different approval exists |
+| 409 | `IMPORT_ALREADY_COMMITTED` | committed by another request/user (message names the OSC reference) |
+| 409 | `IMPORT_PREVIEW_EXPIRED` | preview past `expiresAt` |
+| 409 | `OPENING_STATUSES_NOT_APPROVED` | `OPENING_STOCK_APPROVED_STATUSES` empty (OQ-47) |
+| 409 | `IMPORT_SOURCE_INVALID` | stored file missing or not matching its SHA-256/size/template/staged lines |
+| 409 | `INVALID_STATE` | rejected file / other template; approval of a preview with non-VALID lines |
+| 409 | `DUPLICATE_IDENTIFIER` | a chassis registered concurrently between re-validation and insert |
+| 409 | `IDEMPOTENCY_KEY_REUSED` | the key already committed another batch |
+| 422 | `IMPORT_ROWS_BLOCKED` | re-validation refused lines; `details[]`: `field` = `rows[<line>].<column>`, `message` = `CODE (SEVERITY): text` |
+| 422 | `VALIDATION_FAILED` | approval body or `Idempotency-Key` invalid |
+
+Commit-time codes besides the G-06 row codes: `WARNING_NOT_ACCEPTED`, `STATUS_NOT_APPROVED`, `COST_NOT_POSITIVE`,
+`PREVIEW_ROW_NOT_ELIGIBLE`, `CHANGED_SINCE_PREVIEW`. Ledger: movement type `OPENING_BALANCE`, source type
+`OPENING_STOCK` (timeline and vehicle movement filters accept both); vehicle `sourceType` `OPENING_STOCK` with
+`source.openingStockBatchId`, `openingStockBatchReference`, `openingStockRowNumber`.
+
+## Opening stock reconciliation preflight (H-08, ADR-032)
+
+`GET /api/v1/opening-stock-imports/{id}/preflight` — read only, safe to repeat; never approves, commits or writes
+(READ ONLY transaction, no audit event). Permission: any of `stock.import.preview|approve|commit`; 404 for a batch the
+caller may not see. Response `data` (`OpeningStockPreflight`): batch/file facts, `nonMutating: true`, `rowsChecked`,
+`source` (`status` VERIFIED | INVALID | NOT_CHECKED, `fileAvailable`, `checksumMatches`, `sizeMatches`,
+`templateCompatible`, `matchesStagedRows`, `message`), `summary` (total, valid, warning, blockingError, unverified,
+manualReconciliation, duplicate, missingChassis, changedSincePreview rows), `previewSummary` (as staged),
+`issueCounts[]`, `quantities[]` (location/brand/model/variant/status as uploaded, `fileRows`, `validRows`,
+`physicalCount: null`, `difference: null`), `physicalCount` (NOT_RECORDED | REFERENCE_ONLY + approval reference/date),
+`approvedOpeningStatuses`, `approval`, `commit`, `blockers[]` (`code`, `message`, `decision`) and `exceptions[]`
+(every non-VALID row: `category`, `previewStatus`, `currentStatus`, `changedSincePreview`, `source`, `issues`).
+Rows are not checked (summary zero) for committed/rejected batches or when the stored file fails the integrity check.
+Errors: 401, 403 `FORBIDDEN`, 404 `NOT_FOUND`.
 
 ## Middleware chain
 

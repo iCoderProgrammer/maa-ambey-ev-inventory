@@ -17,7 +17,7 @@ import (
 )
 
 // Permission keys. Every key must exist in the permissions table (migrations
-// 000004, 000006, 000008, 000009, 000010, 000011, 000012, 000013, 000015, 000016); TestPermissionCatalogueMatchesDatabase keeps them in step.
+// 000004, 000006, 000008, 000009, 000010, 000011, 000012, 000013, 000015, 000016, 000017, 000018, 000019, 000020); TestPermissionCatalogueMatchesDatabase keeps them in step.
 const (
 	PermRolesView         = "access.roles.view"
 	PermRolesManage       = "access.roles.manage"
@@ -64,6 +64,8 @@ const (
 	PermGoodsReceiptView        = "goods_receipts.view"
 	PermGoodsReceiptManage      = "goods_receipts.manage"
 	PermGoodsReceiptOverReceipt = "goods_receipts.over_receipt"
+	// Receipt posting (D-07, migration 000020): registers vehicle units and updates the PO.
+	PermGoodsReceiptPost = "goods_receipts.post"
 	// Vehicle unit registry (D-04, migration 000013).
 	PermVehicleUnitView     = "vehicle_units.view"
 	PermVehicleUnitCostView = "vehicle_units.cost.view"
@@ -73,6 +75,32 @@ const (
 	PermStockItemView    = "stock_items.view"
 	PermStockItemManage  = "stock_items.manage"
 	PermStockItemArchive = "stock_items.archive"
+	// Parts receipts and issues (E-04, migration 000017).
+	PermPartsView    = "stock.parts.view"
+	PermPartsReceive = "stock.parts.receive"
+	PermPartsIssue   = "stock.parts.issue"
+	// Stock counts (E-05, migration 000018). Creating/submitting counts uses
+	// PermAdjustmentCreate, approving/rejecting PermAdjustmentApprove (000004).
+	PermAdjustmentView = "stock.adjustment.view"
+	// PDI checklist and disposition (D-06, migration 000019). Reading inspections
+	// and their checklist uses PermVehicleUnitView.
+	PermPDIRecord          = "vehicle_units.pdi.record"
+	PermPDIChecklistManage = "vehicle_units.pdi.checklist.manage"
+	// Ledger reconciliation report (E-06, migration 000021). Read-only; rows also
+	// need PermVehicleUnitView (vehicle units) or PermPartsView (parts balances).
+	PermReconciliationView = "stock.reconciliation.view"
+	// Stock ageing band configuration (E-07, migration 000022): propose and approve
+	// (approval by someone other than the proposer). Reading ages and bands uses
+	// PermVehicleUnitView.
+	PermAgeingConfigure = "stock.ageing.configure"
+	// Opening stock import preview (G-06, migration 000023): upload files and see
+	// their validation previews. Creates no stock; committing is G-07.
+	PermImportPreview = "stock.import.preview"
+	// Opening stock import commit (G-07, migration 000024). Approve: record a
+	// batch's physical-count reconciliation approval. Commit: turn an approved
+	// batch into vehicle units. Separate from preview; granted to no role (RB-5).
+	PermImportApprove = "stock.import.approve"
+	PermImportCommit  = "stock.import.commit"
 )
 
 // AllPermissions lists every key the code knows.
@@ -85,9 +113,12 @@ var AllPermissions = []string{
 	PermBrandAuthorise, PermBrandActivate, PermPriceView, PermPriceManage, PermPriceApprove,
 	PermSupplierView, PermSupplierManage, PermSupplierVerify, PermSupplierArchive,
 	PermPurchaseOrderView, PermPurchaseOrderManage, PermPurchaseOrderApprove, PermPurchaseOrderCancel, PermPurchaseOrderSettings,
-	PermGoodsReceiptView, PermGoodsReceiptManage, PermGoodsReceiptOverReceipt,
+	PermGoodsReceiptView, PermGoodsReceiptManage, PermGoodsReceiptOverReceipt, PermGoodsReceiptPost,
 	PermVehicleUnitView, PermVehicleUnitCostView, PermVehicleUnitDisplayManage,
 	PermStockItemView, PermStockItemManage, PermStockItemArchive,
+	PermPartsView, PermPartsReceive, PermPartsIssue, PermAdjustmentView,
+	PermPDIRecord, PermPDIChecklistManage, PermReconciliationView, PermAgeingConfigure, PermImportPreview,
+	PermImportApprove, PermImportCommit,
 }
 
 // ErrOutOfScope means a location outside the user's assigned scope was requested.

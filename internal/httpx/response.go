@@ -55,6 +55,23 @@ const (
 	CodeDuplicateIdentifier = "DUPLICATE_IDENTIFIER"
 	// Stock movements (E-01): the same Idempotency-Key with a different request; 409.
 	CodeIdempotencyKeyReused = "IDEMPOTENCY_KEY_REUSED"
+	// Parts stock (E-04): an issue larger than the balance; a SERIAL SKU (no serial register yet). 409.
+	CodeInsufficientStock    = "INSUFFICIENT_STOCK"
+	CodeTrackingNotSupported = "TRACKING_NOT_SUPPORTED"
+	// Stock counts (E-05): stock moved after a line was counted; details name the lines. 409.
+	CodeStockChanged = "STOCK_CHANGED_SINCE_COUNT"
+	// PDI (D-06): a PASS needs at least one applicable checklist item; 409.
+	CodePDIChecklistNotConfigured = "PDI_CHECKLIST_NOT_CONFIGURED"
+	// Receipt posting (D-07): the draft is not ready to post; details name what blocks it. 409.
+	CodePostingBlocked = "POSTING_BLOCKED"
+	// Opening stock import commit (G-07), all 409 except IMPORT_ROWS_BLOCKED (422, details name rows and fields).
+	CodeImportApprovalRequired    = "IMPORT_APPROVAL_REQUIRED"
+	CodeImportAlreadyApproved     = "IMPORT_ALREADY_APPROVED"
+	CodeImportAlreadyCommitted    = "IMPORT_ALREADY_COMMITTED"
+	CodeImportPreviewExpired      = "IMPORT_PREVIEW_EXPIRED"
+	CodeImportSourceInvalid       = "IMPORT_SOURCE_INVALID"
+	CodeImportStatusesNotApproved = "OPENING_STATUSES_NOT_APPROVED"
+	CodeImportRowsBlocked         = "IMPORT_ROWS_BLOCKED"
 )
 
 // DataResponse is the success envelope. In swag annotations use

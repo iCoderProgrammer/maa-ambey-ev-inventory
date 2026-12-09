@@ -33,7 +33,7 @@ func requestHash(parts ...string) string {
 
 func receiptKey(receiptUnitID string) string { return "receipt-unit-" + receiptUnitID }
 
-const movementColumns = `m.id::text, m.item_type, m.vehicle_unit_id::text, m.movement_type, m.quantity_before, m.quantity_after,
+const movementColumns = `m.id::text, m.item_type, m.vehicle_unit_id::text, m.movement_type, m.quantity_before::int, m.quantity_after::int,
 	m.from_status, m.to_status, m.from_location_id::text, m.to_location_id::text, m.source_type, m.source_id::text,
 	m.source_reference, m.actor_id::text, m.note, m.created_at`
 
@@ -79,6 +79,40 @@ func RecordReceipt(ctx context.Context, tx pgx.Tx, actor audit.Actor, r Receipt)
 	return id, nil
 }
 
+// OpeningBalance is the ledger entry of one opening-stock unit, for RecordOpeningBalance.
+type OpeningBalance struct {
+	UnitID         string
+	BatchID        string
+	BatchReference string
+	RowNumber      int
+	Status         string
+	LocationID     string
+	RequestID      string
+}
+
+// RecordOpeningBalance writes a newly created opening-stock unit's
+// OPENING_BALANCE movement (0 -> 1, none -> its opening status, at its
+// location, sourced from its import batch) inside the committing transaction.
+// The database checks it is the unit's first movement, from its own batch.
+func RecordOpeningBalance(ctx context.Context, tx pgx.Tx, actor audit.Actor, o OpeningBalance) (string, error) {
+	if actor.Type != audit.ActorUser || actor.UserID == "" {
+		return "", errors.New("stock movements are recorded for a signed-in user")
+	}
+	row := strconv.Itoa(o.RowNumber)
+	var id string
+	err := tx.QueryRow(ctx, `INSERT INTO stock_movements (vehicle_unit_id, movement_type, quantity_before, quantity_after,
+			from_status, to_status, to_location_id, source_type, source_id, source_reference, actor_id, request_id,
+			idempotency_key, request_hash)
+		VALUES ($1, $2, 0, 1, NULL, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id::text`,
+		o.UnitID, TypeOpeningBalance, o.Status, o.LocationID, SourceOpeningStock, o.BatchID, o.BatchReference,
+		actor.UserID, nullable(o.RequestID), "opening-"+o.BatchID+"-"+row,
+		requestHash(TypeOpeningBalance, o.BatchID, row)).Scan(&id)
+	if err != nil {
+		return "", fmt.Errorf("record opening balance movement: %w", err)
+	}
+	return id, nil
+}
+
 func nullable(s string) any {
 	if s == "" {
 		return nil
@@ -97,6 +131,13 @@ func validateMove(req MoveRequest) error {
 	}
 	if req.ExpectedVersion != nil && *req.ExpectedVersion < 1 {
 		probs = append(probs, FieldProblem{"version", "must be 1 or more"})
+	}
+	if src := req.Source; src != nil {
+		pdi := req.Type == TypePDIPass || req.Type == TypeQualityHold || req.Type == TypeReject
+		_, idErr := uuid.Parse(src.ID)
+		if src.Type != SourcePDIInspection || !pdi || idErr != nil || strings.TrimSpace(src.Reference) == "" {
+			probs = append(probs, FieldProblem{"source", "must name the PDI inspection of a PDI movement"})
+		}
 	}
 	if req.Note != nil {
 		n := strings.TrimSpace(*req.Note)
@@ -120,6 +161,9 @@ func moveHash(req MoveRequest) string {
 	}
 	if req.Note != nil {
 		note = strings.TrimSpace(*req.Note)
+	}
+	if src := req.Source; src != nil {
+		return requestHash(req.Type, req.UnitID, version, note, src.Type, src.ID, src.Reference)
 	}
 	return requestHash(req.Type, req.UnitID, version, note)
 }
@@ -178,11 +222,15 @@ func MoveUnit(ctx context.Context, tx pgx.Tx, actor audit.Actor, scope access.Sc
 	if u.Status != edge.From {
 		return MoveResult{}, false, &InvalidStateError{Current: u.Status, Required: edge.From}
 	}
+	sourceType, sourceID, sourceRef := SourceStaffAction, any(nil), any(nil)
+	if src := req.Source; src != nil {
+		sourceType, sourceID, sourceRef = src.Type, src.ID, src.Reference
+	}
 	m, err := scanMovement(tx.QueryRow(ctx, `INSERT INTO stock_movements AS m (vehicle_unit_id, movement_type, quantity_before,
-			quantity_after, from_status, to_status, from_location_id, to_location_id, source_type, actor_id, request_id,
-			idempotency_key, request_hash, note)
-		VALUES ($1, $2, 1, 1, $3, $4, $5, $5, $6, $7, $8, $9, $10, $11) RETURNING `+movementColumns,
-		u.ID, req.Type, edge.From, edge.To, u.LocationID, SourceStaffAction, actor.UserID, nullable(req.RequestID),
+			quantity_after, from_status, to_status, from_location_id, to_location_id, source_type, source_id, source_reference,
+			actor_id, request_id, idempotency_key, request_hash, note)
+		VALUES ($1, $2, 1, 1, $3, $4, $5, $5, $6, $7, $8, $9, $10, $11, $12, $13) RETURNING `+movementColumns,
+		u.ID, req.Type, edge.From, edge.To, u.LocationID, sourceType, sourceID, sourceRef, actor.UserID, nullable(req.RequestID),
 		req.IdempotencyKey, hash, req.Note))
 	if err != nil {
 		return MoveResult{}, false, insertError(err, u.Status, edge.From)
@@ -224,6 +272,20 @@ func insertError(err error, current, required string) error {
 // replay looks up the actor's earlier movement with key: the same operation
 // returns it with the unit as it is now; a different one is ErrIdempotencyKeyReused.
 func replay(ctx context.Context, q querier, actorID, key, hash string) (MoveResult, bool, error) {
+	// The key space is the actor's across the whole ledger: a key already used
+	// for a parts movement (E-04) is reused, not a vehicle replay.
+	var itemType string
+	err := q.QueryRow(ctx, `SELECT item_type FROM stock_movements WHERE actor_id = $1 AND idempotency_key = $2`,
+		actorID, key).Scan(&itemType)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return MoveResult{}, false, nil
+	}
+	if err != nil {
+		return MoveResult{}, false, fmt.Errorf("look up idempotency key: %w", err)
+	}
+	if itemType != ItemVehicleUnit {
+		return MoveResult{}, false, ErrIdempotencyKeyReused
+	}
 	var stored string
 	var u UnitState
 	m, err := scanMovement(q.QueryRow(ctx, `SELECT `+movementColumns+`, m.request_hash,

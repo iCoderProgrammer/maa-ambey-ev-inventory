@@ -13,7 +13,8 @@
 // must add their own owner check to canSee before linked attachments become
 // visible; until then linked attachments are denied (fail closed). Supplier
 // documents (owner "supplier", D-01) need suppliers.view; goods receipt
-// documents (owner "goods_receipt", D-03) need goods_receipts.view.
+// documents (owner "goods_receipt", D-03) need goods_receipts.view; PDI
+// evidence (owner "pdi_inspection", D-06) needs vehicle_units.view.
 package attachments
 
 import (
@@ -132,6 +133,12 @@ func NewService(repo Repository, store ObjectStore, signer *Signer, maxBytes int
 // MaxBytes is the per-file size limit.
 func (s *Service) MaxBytes() int64 { return s.maxBytes }
 
+// CanSee reports whether the caller may see att's metadata and content: the
+// object-level rule of every attachment route. Modules that list files of their
+// own records (e.g. vehicle unit documents, D-08) use it so a listed file is
+// always one the download route will serve.
+func CanSee(a access.Access, att Attachment) bool { return canSee(a, att) }
+
 // canSee is the object-level check for metadata and downloads.
 func canSee(a access.Access, att Attachment) bool {
 	if !a.Has(access.PermAttachmentsView) {
@@ -149,6 +156,15 @@ func canSee(a access.Access, att Attachment) bool {
 	case "goods_receipt":
 		// Delivery documents and photos (D-03): visible to whoever may view goods receipts.
 		return a.Has(access.PermGoodsReceiptView)
+	case "pdi_inspection":
+		// PDI evidence (D-06): visible to whoever may view vehicle units. The
+		// inspection links only files at the unit's own location, so the location
+		// check above also keeps evidence inside the unit's location scope.
+		return a.Has(access.PermVehicleUnitView)
+	case "opening_stock_import":
+		// Opening stock import files (G-06): the uploader, or a holder of the import
+		// permission with every location (rows may name any of the uploader's locations).
+		return a.Has(access.PermImportPreview) && (att.UploadedBy == a.UserID || a.Scope.All)
 	default:
 		// Other owners need their module's check, which none provides yet.
 		// Deny rather than guess.

@@ -19,7 +19,10 @@
 package vehicles
 
 import (
+	"github.com/iCoderProgrammer/maa-ambey-ev-inventory/internal/modules/ageing"
+
 	"errors"
+	"slices"
 	"strings"
 	"time"
 )
@@ -43,13 +46,26 @@ const (
 	StatusReturnedToSupplier      = "RETURNED_TO_SUPPLIER"
 )
 
+// IsSaleable reports whether a unit in status may be newly reserved or sold:
+// AVAILABLE only (INV-006). DISPLAY needs an authorised saleable transition
+// first; RECEIVED_PENDING_PDI, QUALITY_HOLD, SERVICE_HOLD, REJECTED, SOLD and
+// DELIVERED are never saleable stock (INV-007, PO-006).
+func IsSaleable(status string) bool { return slices.Contains(SaleableStatuses, status) }
+
+// SaleableStatuses are the statuses IsSaleable accepts.
+var SaleableStatuses = []string{StatusAvailable}
+
 // Statuses lists every status in the approved order (INV-005).
 var Statuses = []string{StatusOrdered, StatusInTransit, StatusReceivedPendingPDI, StatusQualityHold, StatusAvailable,
 	StatusDisplay, StatusReserved, StatusServiceHold, StatusSold, StatusDelivered, StatusRejected,
 	StatusReturnPendingInspection, StatusReturnedToSupplier}
 
 // Source types (DB CHECK vehicle_units_source_valid).
-const SourceGoodsReceipt = "GOODS_RECEIPT"
+const (
+	SourceGoodsReceipt = "GOODS_RECEIPT"
+	// SourceOpeningStock: created by a committed opening-stock import batch (G-07).
+	SourceOpeningStock = "OPENING_STOCK"
+)
 
 // History actions (vehicle_unit_events.action).
 const ActionRegistered = "REGISTERED"
@@ -81,10 +97,22 @@ type Unit struct {
 	LocationID        *string `json:"locationId" extensions:"x-nullable"`
 	LocationCode      *string `json:"locationCode" extensions:"x-nullable" example:"SR1"`
 	LocationName      *string `json:"locationName" extensions:"x-nullable"`
-	SourceType        string  `json:"sourceType" example:"GOODS_RECEIPT" enums:"GOODS_RECEIPT"`
+	SourceType        string  `json:"sourceType" example:"GOODS_RECEIPT" enums:"GOODS_RECEIPT,OPENING_STOCK"`
 	SupplierID        *string `json:"supplierId" extensions:"x-nullable"`
 	SupplierName      *string `json:"supplierName" extensions:"x-nullable"`
 	ReceivedDate      string  `json:"receivedDate" example:"2026-10-23"`
+	// AgeDays is the stock age in whole days from the approved origin date to the
+	// business date (E-07, ADR-029) — the same value as ageing.ageDays; null when the
+	// unit has no reliable origin date (never a fabricated age).
+	AgeDays *int `json:"ageDays" extensions:"x-nullable" example:"12"`
+	// Ageing is the unit's stock ageing (E-07): origin date and source, age, band, or
+	// why no reliable origin date exists. Calculated by the server on every read.
+	Ageing ageing.Result `json:"ageing"`
+	// grnStatus/grnDate: the unit's goods receipt as read (origin check).
+	grnStatus, grnDate *string
+	// openingDateApproved: an opening-stock unit's batch approval says its received
+	// dates are the agreed opening-stock dates (origin check, G-07).
+	openingDateApproved *bool
 	// UnitCost is the acquisition cost (excluding tax); null without vehicle_units.cost.view.
 	UnitCost     *string   `json:"unitCost" extensions:"x-nullable" example:"95000.00"`
 	CostCurrency *string   `json:"costCurrency" extensions:"x-nullable" example:"INR"`
@@ -98,7 +126,7 @@ type Unit struct {
 // opened through its own API and permission (purchase_orders.view,
 // goods_receipts.view; the receipt's documents also need attachments.view).
 type Source struct {
-	Type                string  `json:"type" example:"GOODS_RECEIPT" enums:"GOODS_RECEIPT"`
+	Type                string  `json:"type" example:"GOODS_RECEIPT" enums:"GOODS_RECEIPT,OPENING_STOCK"`
 	SupplierID          *string `json:"supplierId" extensions:"x-nullable"`
 	SupplierName        *string `json:"supplierName" extensions:"x-nullable"`
 	PurchaseOrderID     *string `json:"purchaseOrderId" extensions:"x-nullable"`
@@ -110,6 +138,10 @@ type Source struct {
 	GoodsReceiptUnitID  *string `json:"goodsReceiptUnitId" extensions:"x-nullable"`
 	SupplierReference   *string `json:"supplierReference" extensions:"x-nullable" example:"DC-1234"`
 	ReceivedDate        string  `json:"receivedDate" example:"2026-10-23"`
+	// Opening stock (G-07): the import batch, its OSI reference and the file line the unit came from.
+	OpeningStockBatchID        *string `json:"openingStockBatchId" extensions:"x-nullable"`
+	OpeningStockBatchReference *string `json:"openingStockBatchReference" extensions:"x-nullable" example:"OSI-000001"`
+	OpeningStockRowNumber      *int    `json:"openingStockRowNumber" extensions:"x-nullable" example:"3"`
 } //@name VehicleUnitSource
 
 // Event is one entry of a unit's append-only history, pointing at its source document.
@@ -117,7 +149,7 @@ type Event struct {
 	ID              string    `json:"id"`
 	Action          string    `json:"action" example:"REGISTERED" enums:"REGISTERED"`
 	ToStatus        string    `json:"toStatus" example:"RECEIVED_PENDING_PDI"`
-	SourceType      string    `json:"sourceType" example:"GOODS_RECEIPT" enums:"GOODS_RECEIPT"`
+	SourceType      string    `json:"sourceType" example:"GOODS_RECEIPT" enums:"GOODS_RECEIPT,OPENING_STOCK"`
 	SourceID        string    `json:"sourceId"`
 	SourceReference string    `json:"sourceReference" example:"GRN-000001"`
 	ActorID         string    `json:"actorId"`
@@ -126,12 +158,74 @@ type Event struct {
 	CreatedAt       time.Time `json:"createdAt"`
 } //@name VehicleUnitEvent
 
-// Detail is a unit with its source and history.
+// Document sources and the document type of PDI evidence.
+const (
+	DocumentSourceGoodsReceipt  = "GOODS_RECEIPT"
+	DocumentSourcePDIInspection = "PDI_INSPECTION"
+	DocumentTypePDIEvidence     = "PDI_EVIDENCE"
+)
+
+// Document is the metadata of a private file about the unit: a document of its
+// goods receipt or evidence of one of its PDI inspections. Only files the caller
+// may open are listed (the attachment rules: attachments.view, the file's
+// location in scope, and goods_receipts.view for receipt documents); the file
+// itself is fetched through GET /attachments/{id}/link or /content, which check
+// again. No storage key or URL is returned.
+type Document struct {
+	AttachmentID    string    `json:"attachmentId"`
+	SourceType      string    `json:"sourceType" enums:"GOODS_RECEIPT,PDI_INSPECTION" example:"GOODS_RECEIPT"`
+	SourceID        string    `json:"sourceId"`
+	SourceReference string    `json:"sourceReference" example:"GRN-000001"`
+	DocumentType    string    `json:"documentType" enums:"DELIVERY_CHALLAN,SUPPLIER_INVOICE,PHOTO,OTHER,PDI_EVIDENCE" example:"DELIVERY_CHALLAN"`
+	FileName        string    `json:"fileName" example:"challan.pdf"`
+	ContentType     string    `json:"contentType" example:"application/pdf"`
+	SizeBytes       int64     `json:"sizeBytes" example:"48211"`
+	CreatedAt       time.Time `json:"createdAt"`
+	// Owner checks (not serialised): the attachment rules decide visibility.
+	ownerType, uploadedBy, locationID string
+} //@name VehicleUnitDocument
+
+// Detail is a unit with its source, registration history and permitted documents.
+// Status changes after registration are its stock movements
+// (GET /vehicle-units/{id}/stock-movements).
 type Detail struct {
 	Unit
 	Source Source  `json:"source"`
 	Events []Event `json:"events"`
+	// Documents the caller may open; empty without attachments.view, and then documentsHidden is true.
+	Documents       []Document `json:"documents"`
+	DocumentsHidden bool       `json:"documentsHidden"`
 } //@name VehicleUnitDetail
+
+// Movement types and sources of a vehicle unit's stock movements (E-01, D-06).
+var (
+	MovementTypes       = []string{"RECEIPT", "PDI_PASS", "QUALITY_HOLD", "REJECT", "DISPLAY_ON", "DISPLAY_OFF", "OPENING_BALANCE"}
+	MovementSourceTypes = []string{"GOODS_RECEIPT", "PDI_INSPECTION", "STAFF_ACTION", "OPENING_STOCK"}
+)
+
+// Movement is one entry of a unit's append-only stock movement ledger (E-01),
+// read-only. The source names what caused it: its goods receipt, its PDI
+// inspection, or a staff action through the API. Location code and name are
+// null for a location outside the caller's scope.
+type Movement struct {
+	ID               string    `json:"id"`
+	MovementType     string    `json:"movementType" enums:"RECEIPT,PDI_PASS,QUALITY_HOLD,REJECT,DISPLAY_ON,DISPLAY_OFF,OPENING_BALANCE" example:"RECEIPT"`
+	FromStatus       *string   `json:"fromStatus" extensions:"x-nullable"`
+	ToStatus         string    `json:"toStatus" example:"RECEIVED_PENDING_PDI"`
+	FromLocationID   *string   `json:"fromLocationId" extensions:"x-nullable"`
+	FromLocationCode *string   `json:"fromLocationCode" extensions:"x-nullable"`
+	FromLocationName *string   `json:"fromLocationName" extensions:"x-nullable"`
+	ToLocationID     *string   `json:"toLocationId" extensions:"x-nullable"`
+	ToLocationCode   *string   `json:"toLocationCode" extensions:"x-nullable" example:"SR1"`
+	ToLocationName   *string   `json:"toLocationName" extensions:"x-nullable"`
+	SourceType       string    `json:"sourceType" enums:"GOODS_RECEIPT,PDI_INSPECTION,STAFF_ACTION,OPENING_STOCK" example:"GOODS_RECEIPT"`
+	SourceID         *string   `json:"sourceId" extensions:"x-nullable"`
+	SourceReference  *string   `json:"sourceReference" extensions:"x-nullable" example:"GRN-000001"`
+	ActorID          string    `json:"actorId"`
+	ActorName        *string   `json:"actorName" extensions:"x-nullable"`
+	Note             *string   `json:"note" extensions:"x-nullable"`
+	CreatedAt        time.Time `json:"createdAt"`
+} //@name VehicleUnitMovement
 
 // Page is one page of a list.
 type Page[T any] struct {

@@ -222,6 +222,10 @@ for p in goods_receipts.view goods_receipts.manage; do
 make access ARGS="grant --role accountant --permission goods_receipts.view"
 for p in goods_receipts.view goods_receipts.manage goods_receipts.over_receipt; do
   make access ARGS="grant --role sales_executive --permission $p"; done
+# optional, for the spare parts and accessories tests (E-03)
+for p in stock_items.view stock_items.manage stock_items.archive; do
+  make access ARGS="grant --role owner --permission $p"; done
+make access ARGS="grant --role accountant --permission stock_items.view"
 cd ui && E2E_BASE_URL=http://localhost:5173 \
   E2E_USERNAME=e2e.active E2E_PASSWORD=... \
   E2E_DISABLED_USERNAME=e2e.disabled E2E_DISABLED_PASSWORD=... \
@@ -252,11 +256,112 @@ cd ui && E2E_BASE_URL=http://localhost:5173 \
   through the API) with `E2E_CATALOGUE_*` (receives, without over-receipt), `E2E_PRICE_APPROVER_*` (authorises
   over-receipt) and `E2E_CATALOGUE_VIEWER_*` (read-only) and the goods receipt grants above. Set `E2E_EVIDENCE_DIR`
   to save desktop/mobile screenshots.
+  `e2e/goods-receipt-posting.e2e.ts` (D-07) uses the same fixture with `E2E_CATALOGUE_*` (the D-02/D-03 grants plus
+  `goods_receipts.post` and `vehicle_units.view`, and one location in scope) and `E2E_PRICE_APPROVER_*` (approves the
+  PO; has `goods_receipts.view/manage` but not `goods_receipts.post`). Throwaway database only.
+  `e2e/vehicles.e2e.ts` (D-08) uses the same fixture: `E2E_CATALOGUE_*` (the D-07 grants plus
+  `vehicle_units.cost.view`, `vehicle_units.pdi.record`, `vehicle_units.pdi.checklist.manage`, `attachments.*`, one
+  location) creates 30 units per run through posting and records one PDI pass (it adds a placeholder checklist item
+  for the fixture brand if none applies); `E2E_PRICE_APPROVER_*` approves the PO; `E2E_CATALOGUE_VIEWER_*` needs
+  `vehicle_units.view` in the same location but no cost or attachment permission; `E2E_USERNAME` needs nothing.
+  `e2e/stock-movements.e2e.ts` (E-02) uses the same fixture: `E2E_CATALOGUE_*` (the D-08 grants plus
+  `goods_receipts.view`) creates 3 units per run through posting and one PDI pass, then checks the timeline against
+  the ledger; `E2E_PRICE_APPROVER_*` (receipt/count view permissions but neither `vehicle_units.view` nor
+  `stock.parts.view`) and `E2E_USERNAME` must be denied; optional `E2E_ROLES_*` with `vehicle_units.view` but **not**
+  `goods_receipts.view`, in the same location (e.g. `make access ARGS="grant --role viewer --permission
+  vehicle_units.view"` and `scope-add`), checks hidden sources. Throwaway database only.
+  `e2e/parts-stock.e2e.ts` (E-04) uses `E2E_CATALOGUE_*` with `stock.parts.view/receive/issue`,
+  `stock_items.view/manage` and `suppliers.view/manage`, and `E2E_CATALOGUE_VIEWER_*` with `stock_items.view` and
+  `stock.parts.view`; both need a location in their scope (`cmd/access scope-add`). Throwaway database only.
+  `e2e/reconciliation.e2e.ts` (E-06) uses `E2E_CATALOGUE_*` with `stock.reconciliation.view`, `vehicle_units.view`,
+  `stock.parts.view/receive`, `stock_items.view/manage` and `suppliers.view/manage` and a location in scope, and
+  `E2E_CATALOGUE_VIEWER_*` **without** `stock.reconciliation.view` (must be refused). It injects a parts-balance drift
+  with psql inside the database container (`E2E_RECON_DB_CONTAINER`, `E2E_RECON_DB_USER`, `E2E_RECON_DB_NAME`) by
+  switching the balance table's user triggers off for one statement, and restores it; without those variables the
+  drift test is skipped. **Throwaway database only — never point it at a shared or production database.**
+  `e2e/ageing.e2e.ts` (E-07) uses `E2E_CATALOGUE_*` with `goods_receipts.view/manage/post` and `vehicle_units.view`
+  and a location in scope, `E2E_AGEING_PO` (an `APPROVED` purchase order with one line of quantity ≥ 7, inserted as a
+  throwaway fixture — brand activation is not possible through the product, audit H-1) and the `E2E_RECON_DB_*`
+  variables (psql drift of one unit's received date, restored at the end). It creates and posts seven receipts per
+  run through the API with received dates 0/30/31/60/61/90/91 days before the business date. Throwaway database only.
+  The API reads `BUSINESS_TIME_ZONE` (default `Asia/Kolkata`) for stock ages.
+  `e2e/opening-stock.e2e.ts` (G-06) uses `E2E_CATALOGUE_*` with `stock.import.preview` and `vehicle_units.view` and a
+  location in scope, `E2E_CATALOGUE_VIEWER_*` **without** `stock.import.preview`, `E2E_OS_BRAND`/`E2E_OS_MODEL`/
+  `E2E_OS_VARIANT` naming an ACTIVE catalogue entry (throwaway fixture) and the `E2E_RECON_DB_*` variables (row counts
+  only — it writes nothing with psql). Its "already registered" chassis is a unit the test registers itself through
+  a goods receipt posting (`e2e/receivedUnit.ts`), so it also needs `E2E_PRICE_APPROVER_*` (approves the PO), the
+  `E2E_PO_*` eligible fixture and, on `E2E_CATALOGUE_*`, `catalogue.view`, `purchase_orders.view/manage` and
+  `goods_receipts.view/manage/post` (PROPOSED grants); it is skipped without them. This creates one posted receipt
+  and one vehicle unit per run (append-only, never deleted). Missing prerequisites skip the test locally (reported
+  as skipped, with the missing variable names); set `REQUIRE_E2E_FIXTURES=1` (the E2E counterpart of
+  `REQUIRE_INTEGRATION_TESTS=1`) to fail instead — use it for any mandatory run. A named fixture that is not in the
+  database always fails with a pointer to `docs/evidence/BROWSER-TEST-2026-11-11/po-fixture.sql`. Test data
+  lifecycle: never delete posted receipts, units, movements or audit rows to clean up; use a disposable database per
+  E2E session (create, migrate, seed, apply the fixture, run, then drop the whole database) — runs on one database
+  stay correct because every chassis and reference carries a per-run tag. It uploads a controlled CSV and checks that no stock table changed. The API reads
+  `IMPORT_MAX_BYTES`, `IMPORT_MAX_ROWS` and `IMPORT_PREVIEW_TTL`. Throwaway database only.
+  `e2e/opening-stock-commit.e2e.ts` (G-07) uses the same variables, with `E2E_CATALOGUE_*` also holding
+  `stock.import.approve` and `stock.import.commit` (PROPOSED grants, `RBAC_ALLOW_PROPOSED_GRANTS=true`), and an API
+  started with `OPENING_STOCK_APPROVED_STATUSES` containing `AVAILABLE` and not `QUALITY_HOLD` (a test setting, never an
+  owner decision). It approves and commits controlled files — this CREATES vehicle units: throwaway database only.
+  `e2e/opening-stock-preflight.e2e.ts` (H-08) uses `E2E_CATALOGUE_*` (`stock.import.preview` with **two** locations in
+  scope), `E2E_CATALOGUE_VIEWER_*` without import permissions, `E2E_OS_*`, optionally `E2E_OS_PENDING_BRAND`/
+  `_MODEL`/`_VARIANT` (a catalogue entry pending verification) and `E2E_H08_APPROVER_*` (`stock.import.approve` +
+  `locations.all`, PROPOSED grants), and `E2E_RECON_DB_*`. It briefly deactivates the second location with psql
+  (restored at the end) and records one G-07 approval; it never commits. Run with `OPENING_STOCK_APPROVED_STATUSES`
+  empty. Throwaway database only.
+  Run each stack on its own host name or one at a time: the session cookie is per host, not per port, so two
+  stacks on `localhost` in one browser sign each other out.
+  `e2e/stock-counts.e2e.ts` (E-05) uses `E2E_CATALOGUE_*` (the E-04 grants plus `stock.adjustment.view/create`),
+  `E2E_PRICE_APPROVER_*` (`stock.adjustment.view/approve`), `E2E_CATALOGUE_VIEWER_*` (`stock.adjustment.view`) and
+  `E2E_*` (no grants, denied); all three granted users need the same location in scope. Throwaway database only.
+  `e2e/pdi.e2e.ts` (D-06) uses `E2E_CATALOGUE_*` with `vehicle_units.view`, `vehicle_units.pdi.record`,
+  `vehicle_units.pdi.checklist.manage`, `attachments.upload`, `attachments.view`, `E2E_CATALOGUE_VIEWER_*` with
+  `vehicle_units.view` (both scoped to the units' location) and `E2E_*` (denied). It needs at least two vehicle units
+  awaiting PDI with chassis numbers; until receipt posting exists (D-07) insert them into the throwaway database with
+  `docs/evidence/D-06/browser-fixture.sql` (placeholder data; location `E06`, users `e2e.catalogue`/`e2e.catviewer`).
+  Each run passes one unit and holds then rejects another, creates a checklist item and retires it at the end.
 - The expired-link test waits for the link to expire: start the API with `ATTACHMENT_LINK_TTL=30s`.
   Only do the attachment grants on a throwaway database: they are PROPOSED and count only with
   `RBAC_ALLOW_PROPOSED_GRANTS=true` in development.
 - Failure screenshots and traces go to `ui/test-results/` (git-ignored).
 - Not part of `make ci` yet: CI has no running UI/API stack.
+
+### Browser tests in CI (CI-01)
+
+The `e2e` job in `.github/workflows/ci.yml` runs the mandatory browser regression on every push to `main` and
+every pull request: `e2e/opening-stock.e2e.ts` (G-06), `e2e/opening-stock-preflight.e2e.ts` (H-08) and
+`e2e/reconciliation.e2e.ts` (E-06), desktop + Pixel 7.
+
+- **Database:** a `postgres:18-alpine` service container created for the job (database `e2e_ci`) and removed with
+  it — every run, including concurrent runs, has its own. Nothing is deleted row by row.
+- **Setup:** `scripts/e2e/setup-ci-database.sh` (refuses any database not named `e2e_*`) applies migrations and
+  seeds, creates the throwaway users `e2e.catalogue`, `e2e.catviewer`, `e2e.approver` with a password generated
+  for the run (masked in logs), PROPOSED test grants (honoured only with `APP_ENV=development`; no owner approval is
+  recorded), locations `E2EA`/`E2EB`, and the placeholder fixtures `docs/evidence/BROWSER-TEST-2026-11-11/po-fixture.sql`
+  and `scripts/e2e/opening-stock-fixture.sql`. It writes the `E2E_*` variables to `$E2E_ENV_FILE` (`KEY=value`
+  lines; values may contain spaces, so load them with `while IFS='=' read -r k v; do export "$k=$v"; done`).
+- **Build once:** `make build-backend` runs first; the setup script then uses `bin/migrate`, `bin/seed`, `bin/user`
+  and `bin/access` (`E2E_BIN_DIR=bin`; without it the script falls back to `go run`). It also checks that `psql`
+  and `openssl` exist before touching the database.
+- **Test grants vs production authorization:** the job's grants are PROPOSED rows written to its own disposable
+  database. The API counts PROPOSED grants only when `APP_ENV=development` and `RBAC_ALLOW_PROPOSED_GRANTS=true`;
+  any other `APP_ENV` refuses to start with that flag, and in staging/production only owner-APPROVED grants count
+  (none exist for these permissions; RB-5). Nothing in the job can reach a real database or record an approval.
+- **Workflow permissions:** `contents: read` only (workflow level); the job uses no repository secrets.
+- **Services:** `bin/api` (`APP_ENV=development`, `OPENING_STOCK_APPROVED_STATUSES` empty — commits stay refused)
+  and Vite on `localhost:5173`; readiness by bounded `curl --retry` on `/api/v1/ready`, no fixed sleeps.
+- **Strict mode:** `REQUIRE_E2E_FIXTURES=1`; then `scripts/e2e/check-playwright-results.mjs` fails the job unless
+  every test passed and none failed, was flaky or was skipped, and writes the table to the job summary.
+- **On failure:** artifact `playwright-<run>-<attempt>` (HTML report, traces, screenshots, JSON results, API and
+  Vite logs), kept 7 days.
+- **Same flow locally:** create an empty `e2e_<name>` database, run the setup script against it, start the API and
+  Vite with the job's variables, run the job's `npx playwright test …` command, then drop the database.
+- **Not in CI yet:** `e2e/opening-stock-commit.e2e.ts` (G-07) needs the owner's approved opening statuses
+  (OQ-47/OQ-49c), the warning policy (OQ-49a) and approve/commit grants (RB-5); `e2e/ageing.e2e.ts` (E-07) needs
+  a documented, approved receipt-ready purchase-order fixture (`E2E_AGEING_PO`). Once those exist: add their
+  variables to the setup script, the spec files to the job's test command, and (G-07) the approved status list to
+  the API step.
 
 ## Checks and CI
 
