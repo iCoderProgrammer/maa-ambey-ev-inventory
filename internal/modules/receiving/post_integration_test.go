@@ -375,6 +375,48 @@ func TestFailedPostingLeavesNothingBehind(t *testing.T) {
 	}
 }
 
+// A vehicle can exist without any receipt carrying its chassis (opening stock,
+// G-07). Draft saves only compare receipts, so such a chassis reaches posting,
+// where the registered-vehicle index refuses it (D-05): 409 DUPLICATE_IDENTIFIER
+// on the unit's field, safe details, and nothing written.
+func TestPostRefusesAChassisRegisteredWithoutAReceipt(t *testing.T) {
+	f := setupPost(t)
+	x := f.create(t, f.poster)
+	x = f.saveOK(t, f.poster, x, lineIn(f.lineA, 1, 1, 0, accepted("CH-REG")))
+	expect(t, f.post(f.poster, x, f.locL1, "post-reg-0001"), http.StatusOK, nil)
+	// Test-only setup: detach the chassis from every receipt, leaving the vehicle
+	// registered — how an opening-stock unit looks to receiving.
+	f.exec(t, `ALTER TABLE goods_receipt_units DISABLE TRIGGER goods_receipt_units_guard`)
+	f.exec(t, `UPDATE goods_receipt_units SET chassis_number = 'CH-REG-SRC', chassis_normalised = 'CH-REG-SRC'
+		WHERE goods_receipt_id = $1`, x.ID)
+	f.exec(t, `ALTER TABLE goods_receipt_units ENABLE TRIGGER goods_receipt_units_guard`)
+
+	y := f.create(t, f.poster)
+	// Another case and spacing: the same normalised chassis. The draft saves (no receipt has it).
+	y = f.saveOK(t, f.poster, y, lineIn(f.lineB, 2, 2, 0, accepted("CH-Y1"), accepted(" ch-reg ")))
+	before := f.stockState(t, y.ID)
+	e := expectError(t, f.post(f.poster, y, f.locL1, "post-reg-0002"), http.StatusConflict, httpx.CodeDuplicateIdentifier)
+	if len(e.Details) != 1 || e.Details[0] != (httpx.FieldError{Field: "lines[1].units[1].chassisNumber", Message: "is already registered"}) {
+		t.Fatalf("details %+v", e.Details)
+	}
+	if strings.Contains(strings.ToUpper(e.Message), "CH-REG") {
+		t.Fatalf("message discloses the identifier: %q", e.Message)
+	}
+	if after := f.stockState(t, y.ID); after != before {
+		t.Fatalf("partial posting:\n%s\n%s", before, after)
+	}
+	if n := f.count(t, `SELECT count(*) FROM vehicle_units WHERE chassis_normalised = 'CH-REG'`); n != 1 {
+		t.Fatalf("vehicles with CH-REG: %d", n)
+	}
+	// Corrected, the same receipt posts once.
+	y = f.saveOK(t, f.poster, y, lineIn(f.lineB, 2, 2, 0, accepted("CH-Y1"), accepted("CH-Y2")))
+	var res PostResult
+	expect(t, f.post(f.poster, y, f.locL1, "post-reg-0003"), http.StatusOK, &res)
+	if len(res.VehicleUnits) != 2 {
+		t.Fatalf("units %+v", res.VehicleUnits)
+	}
+}
+
 func TestPostingMigrationRollbackKeepsHistory(t *testing.T) {
 	url := dbtest.ScratchURL(t)
 	m := dbtest.NewMigrator(t, url)

@@ -1,0 +1,3 @@
+maa-ambey-inventory-ui@0.1.0 /home/hp/Desktop/jarvis-all-repo/maa-ambey-enterprises/ui
+`-- react-router@8.5.1
+

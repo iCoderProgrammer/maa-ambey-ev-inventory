@@ -49,7 +49,7 @@ acceptance criteria. Each must be verified when started; until then all tasks st
 | D-02 | Purchase order lifecycle | P0 | C-02, D-01, C-04, B-07 | COMPLETE |
 | D-03 | Goods receipt draft workflow | P0 | D-02, B-09, C-01 | COMPLETE |
 | D-04 | Vehicle unit registry | P0 | C-01, B-05 | COMPLETE (API + typed client/hooks; screen is D-08) |
-| D-05 | Duplicate vehicle identifier controls | P0 | D-04 | IN PROGRESS — backend + frontend phases complete; live posting conflict pending D-07 |
+| D-05 | Duplicate vehicle identifier controls | P0 | D-04 | COMPLETE (2026-12-10; uncommitted close-out) — chassis/frame uniqueness incl. live posting conflict browser-verified; motor/battery/charger policy pending (OQ-4) |
 | D-06 | PDI checklist and disposition | P0 | D-04, B-09, B-07, B-08 | COMPLETE (mechanism; checklist content/policy OQ-41, OQ-31 paths, grants RB-5 pending) |
 | D-07 | Atomic receipt posting transaction | P0 | D-03, D-04, D-05, D-06, E-01 | COMPLETE — backend (`2a70a65`) + frontend (uncommitted); OQ-24/25/27, RB-5 pending |
 | D-08 | Vehicle list and detail UI | P0 | D-04, D-05, D-06, E-02 | COMPLETE — backend `1b3b2ad` + frontend (separate commit); OQ-8 resolved (ADR-026); RB-5 pending |
@@ -60,7 +60,7 @@ acceptance criteria. Each must be verified when started; until then all tasks st
 | E-04 | Parts receipts and issues | P0 | E-03, E-01, D-01 | COMPLETE |
 | E-05 | Stock count and adjustment approval | P0 | E-01, B-07, B-08 | COMPLETE (mechanism; threshold/approver OQ-40, vehicle discrepancies OQ-39, grants RB-5 pending) |
 | E-06 | Ledger reconciliation job/report | P0 | E-01, D-04, E-04 | COMPLETE (2026-11-16; uncommitted) — read-only report, ADR-028; grant of `stock.reconciliation.view` pending (RB-5) |
-| E-07 | Stock ageing calculations | P0 | D-04, D-07 | INCOMPLETE (2026-11-16; uncommitted) — GRN-received vehicle stock done and verified end to end (ADR-029); opening-stock origin BLOCKED until G-06/G-07 create opening stock; bands PROPOSED (OQ-45) |
+| E-07 | Stock ageing calculations | P0 | D-04, D-07 | COMPLETE (2026-12-10; close-out uncommitted) — GRN and opening-stock origins verified end to end; summary origin defect fixed; bands PROPOSED (OQ-45) |
 | F-01 | Customer master | P0 | B-06, B-07, B-08 | NOT STARTED |
 | F-02 | Quotation builder and price snapshot | P0 | C-04, F-01, D-04, B-07 | NOT STARTED |
 | F-03 | Discount approval workflow | P0 | B-07, B-08, F-02 | NOT STARTED |
@@ -78,7 +78,7 @@ acceptance criteria. Each must be verified when started; until then all tasks st
 | G-04 | Pending procurement/PDI/reservation queues | P0 | D-02, D-03, D-06, F-04, F-05 | NOT STARTED |
 | G-05 | CSV/XLSX export framework | P0 | B-07, B-08, G-02, G-03 | NOT STARTED |
 | G-06 | Opening stock import preview | P0 | C-01, D-04, E-03, B-09 | COMPLETE (2026-11-16; uncommitted) — preview only, ADR-030; A-04/OQ-47/OQ-48 and grant (RB-5) pending |
-| G-07 | Opening stock import commit and idempotency | P0 | G-06, D-04, E-01, B-08 | INCOMPLETE (2026-11-16; uncommitted) — backend + frontend implemented and browser-tested; 1 D-08 contract test fails on a backend OpenAPI annotation defect (reported, not fixed: backend edits not allowed in the frontend task); production commit blocked by OQ-47/OQ-49, grants (RB-5), A-04/H-08 |
+| G-07 | Opening stock import commit and idempotency | P0 | G-06, D-04, E-01, B-08 | COMPLETE (2026-12-10; strict-mode E2E close-out uncommitted) — commit once/replay/atomic/RBAC verified in browser + DB; production commit blocked until OQ-47/OQ-49/RB-5 (A-04, H-08) |
 | H-01 | Unit and integration test suite | P0 | Relevant feature tasks implemented | NOT STARTED |
 | H-02 | End-to-end critical workflows | P0 | D-07, D-06, F-04, F-07, F-09 | NOT STARTED |
 | H-03 | Concurrency and idempotency tests | P0 | D-07, F-04, F-05, F-07, G-07 | NOT STARTED |
@@ -2435,8 +2435,8 @@ COMPLETE — D-04 backend (`25a5578`) and frontend phase committed locally, not 
 
 ### D-05 — Duplicate vehicle identifier controls
 
-- **Status:** IN PROGRESS — backend phase COMPLETE; frontend phase COMPLETE (2026-10-27). Live `DUPLICATE_IDENTIFIER`
-  integration is blocked until a route returns it (receipt posting, D-07).
+- **Status:** COMPLETE (2026-12-10, close-out below) — backend phase COMPLETE; frontend phase COMPLETE (2026-10-27);
+  live `DUPLICATE_IDENTIFIER` through receipt posting (D-07) browser-verified 2026-12-10.
   Chassis/frame only: motor/battery/charger policies are not approved (OQ-4, OQ-30, INV-003/004); separators OQ-26.
 - **Started:** 2026-10-26
 - **Prompt file:** prompt-pack/Maa_Ambey_Claude_Code_Task_Prompts/03_Procurement_PDI/D_05_duplicate-vehicle-identifier-controls.md
@@ -2509,7 +2509,49 @@ DUPLICATE_IDENTIFIER still NOT RUN (needs D-07). Evidence: `docs/evidence/D-05/b
 
 #### Final status
 IN PROGRESS — D-05 backend and frontend phases complete, committed locally (not pushed). Remaining: exercise the
-conflict against the real posting route once D-07 exists.
+conflict against the real posting route once D-07 exists. → Done in the close-out below (2026-12-10): COMPLETE.
+
+#### Close-out — live posting conflict in the browser (2026-12-10; audit roadmap R2)
+- **Status:** COMPLETE (2026-12-10) — live posting conflict verified in the browser; uncommitted.
+- **Instruction:** user's "START TASK: R2 / D-05" of 2026-12-10 (browser verification only; no other task).
+- Git at start: `dev` at `297a16f` = `origin/dev`; only `docs/reports/` untracked (preserved).
+- **Dependencies re-verified (code + tests, 2026-12-10):** D-04 COMPLETE; D-07 COMPLETE (posting maps
+  `vehicles.DuplicateIdentifierError` → `IdentifierConflictError` → 409 `DUPLICATE_IDENTIFIER` with
+  `lines[i].units[j].chassisNumber`, `receiving/post.go`); G-07 commit exists (committed `ff54fa8`); `make ci` exit 0 and
+  all 24 Go packages pass with `REQUIRE_INTEGRATION_TESTS=1` on 2026-12-10.
+- **Reachable path found by inspection:** draft saves check chassis only against other DRAFT/POSTED receipts
+  (`checkChassisElsewhere`, documented "registered vehicles are checked at posting"); opening-stock units (G-07) have no
+  receipt, so a draft may carry such a chassis and only posting refuses it (index `vehicle_units_chassis_key`). This is
+  the real production path for the live conflict (D-07 evidence called it "defensive" before G-07 existed).
+- **Acceptance criteria for this close-out:**
+  - [x] Posting a draft whose chassis is already registered (opening stock) is refused: HTTP 409 `DUPLICATE_IDENTIFIER`
+  - [x] The dialog names the field (line/unit chassis) and says nothing was posted; no retry, entries kept
+  - [x] Receipt stays DRAFT (same version); no vehicle unit for it; PO received quantity unchanged
+  - [x] Ledger unchanged: stock_movements and vehicle_units counts identical; the existing unit untouched
+  - [x] After correcting the chassis in the editor, the same receipt posts once and registers the unit
+  - [x] A chassis registered through a posted receipt is refused already at draft save, mapped to the field
+  - [x] Concurrency: Go race tests (2-way, 8 parallel) re-run and pass
+- **Stage 1 — UI:** NOT APPLICABLE — no UI change needed; existing D-05/D-07 screens behaved correctly.
+- **Stage 2 — Backend:** no production change (no defect found). Added regression test
+  `TestPostRefusesAChassisRegisteredWithoutAReceipt` (receiving/post_integration_test.go): before it, no Go test
+  reached `DUPLICATE_IDENTIFIER` through posting. D-05/D-07 tests re-run with `-race`: PASS. Full suite
+  `REQUIRE_INTEGRATION_TESTS=1 go test -count=1 ./...` 24/24 ok; vet, gofmt, swagger-check ok.
+- **Stage 3 — Integration:** real API only (no mocks); 409 body asserted exactly; no identifier of the other vehicle
+  in the body or the API log line.
+- **Stage 4 — Browser:** `ui/e2e/duplicate-identifier-posting.e2e.ts` (new, strict prerequisites) 4/4 desktop +
+  Pixel 7, four separate runs; visible walkthrough in the user's Chrome (refusal → correction → posting; draft-save
+  refusal), no console errors. Regression: D-07 2/2, D-03 4/4, G-07 6/6 (documented grants/config); CI set 14/14 on a
+  fresh database with the CI gate. Not verified: `vehicles.e2e.ts` (D-08) — fixture layout mismatch, unrelated.
+  H-08 spec fails on a database where opening stock was committed (global zero-count assertion) — documented.
+  Evidence: `docs/evidence/D-05/browser-posting-2026-12-10.txt`, `docs/evidence/D-05/screenshots/`.
+- **Files:** new `ui/e2e/duplicate-identifier-posting.e2e.ts`, `docs/evidence/D-05/browser-posting-2026-12-10.txt`,
+  `docs/evidence/D-05/screenshots/*` (9); modified `internal/modules/receiving/post_integration_test.go` (test only),
+  `docs/DEVELOPMENT_SETUP.md` (spec prerequisites, not in CI yet), this log.
+- **Observed, out of scope (not fixed):** a posted receipt line with received = ordered shows "Over-receipt not
+  authorised" (`receiving/rules.go` `lineWarnings` counts this receipt's own posted quantity as already received) —
+  D-03/D-07 display defect, needs its own task.
+- **Still pending (unchanged, not D-05 code):** motor/battery/charger uniqueness policy (OQ-4, OQ-30, ADR-019),
+  separators (OQ-26). The D-05 spec is not in CI (needs the G-07 grants/statuses, RB-5/OQ-47).
 
 ### E-01 — Append-only stock movement API
 
@@ -3325,6 +3367,50 @@ API; `e2e/reconciliation.e2e.ts` re-run (E-06 regression). Visible walkthrough i
 
 #### Final status
 INCOMPLETE — GRN stock ageing complete and verified; opening-stock origin blocked by G-06/G-07. Next task not started.
+→ Closed out in "Close-out — opening-stock origin end to end" below (2026-12-10).
+
+#### Close-out — opening-stock origin end to end (2026-12-10; audit roadmap R4)
+- **Status:** COMPLETE (2026-12-10; uncommitted) — technical; bands remain PROPOSED (OQ-45).
+- **Instruction:** user's "START TASK: R4 / E-07" of 2026-12-10 (confirmed E-07, not R1). D-05/G-07 uncommitted work and
+  their running stacks preserved.
+- **Rule verified in code (not assumed):** origin = posted GRN received date (equal to the unit's) or, for
+  `OPENING_STOCK`, the unit's received date only when its batch approval has `received_dates_approved = true`
+  (`vehicles/pgstore.go originReliable`, `ageing.OriginReason`); age = business date (Asia/Kolkata) − origin in whole
+  days; bands from the current configuration (v1 LED-008, PROPOSED, OQ-45), `min ≤ age ≤ max`, last open-ended;
+  future dates refused at preview; age filters bounded at 36500.
+- **Acceptance criteria (registry + R4 prompt):**
+  - [x] A: GRN-origin ages/bands on both sides of every edge, API = UI (existing spec)
+  - [x] B: opening stock via G-06 upload → second-user approval (dates approved) → G-07 commit ages from the file date
+  - [x] C: every configured band edge (both sides), 0 days and a long-held unit; nothing hardcoded
+  - [x] D: mixed origins — each own source/date; filters, summary and bands reconcile; nothing counted twice
+  - [x] E: one unit per chassis, one movement per unit, ledger 0 discrepancies; dates not approved → no age
+  - [x] Browser desktop + mobile; loading/empty/error states; console clean; regression green
+- **Defect found and fixed:** the ageing summary (`GET /vehicle-units/ageing-summary`, panel tiles) counted EVERY
+  opening-stock unit as missing origin `OPENING_NOT_APPROVED`, even with approved dates — `PGStore.AgeingOrigins`
+  never read `oa.received_dates_approved`. Fix: select it and set `Origin.OpeningApproved` (`vehicles/pgstore.go`).
+  Proven on the same data: pre-fix 2 aged / 9 missing, fixed 10 aged / 1 missing. Regression test fails before,
+  passes after. List/detail/filters were already correct.
+- **Copy:** the panel said ages count "from the posted goods receipt date"; now "from the approved origin date: the
+  posted goods receipt date or the approved opening-stock date" (`components/Ageing.tsx`).
+- **Stage 1 UI:** copy fix only (above). **Stage 2 backend:** summary fix; NEW Go integration test
+  `openingstock/ageing_integration_test.go`; vehicles/ageing/openingstock `-race` ok (67 PASS); full suite 24 ok;
+  vet, gofmt, swagger-check clean; no migration/route/contract change. **Stage 3 integration:** real API only.
+- **Stage 4 browser:** NEW `ui/e2e/ageing-opening-stock.e2e.ts` 4/4 (desktop + mobile, twice): bands from the
+  configuration, opening stock at every band edge + 2000-01-01, dates-not-approved batch, two GRN units on the first
+  edge; API = DB = screens; summary reconciles (11 = list; 10 aged, 1 missing; 3/3/2/2); loading/empty/error states.
+  Existing `ageing.e2e.ts` (GRN) desktop 1/1, mobile 1/1. Chrome walkthrough on 127.0.0.1:5176 (list, band tile,
+  dark theme, 9840-day opening-stock detail; console clean). CI set on a fresh CI-config DB 14/14 (gate ✓).
+  Frontend: lint, typecheck, prettier, build 0; Vitest 438/438 alone (4 load timeouts when run next to the Go suite
+  and Playwright — known). G-07 spec 7/8 under load (mobile approval checkbox flake; 2/2 alone) — not changed.
+- **Files:** created `internal/modules/openingstock/ageing_integration_test.go`, `ui/e2e/ageing-opening-stock.e2e.ts`,
+  `docs/evidence/E-07/opening-stock-ageing-2026-12-10.txt`, `docs/evidence/E-07/screenshots/` (3 Chrome, 8 Playwright);
+  modified `internal/modules/vehicles/pgstore.go`, `ui/src/features/vehicles/components/Ageing.tsx`,
+  `docs/DEVELOPMENT_SETUP.md`, this log.
+- **Pending:** OQ-45 (bands approval, time zone, "accepted GRN date"), OQ-46; production opening stock still blocked
+  (OQ-47/OQ-49/RB-5). Stack left running: API :8093, Vite :5176, database `e2e_e07`.
+
+#### Final status (close-out)
+COMPLETE (technical). Next task not started.
 
 ### G-06 — Opening stock import preview
 
@@ -3499,6 +3585,70 @@ vehiclePages.test.tsx,ageing.test.tsx}`, `ui/src/features/stock/{api/timeline.ts
 #### Final status
 INCOMPLETE — frontend done; one backend annotation fix needed for a green contract suite. Next task not started.
 
+### G-07 — Strict-mode end-to-end verification (2026-12-10; audit roadmap R3)
+
+- **Status:** COMPLETE (2026-12-10; uncommitted) — technical scope verified end to end in strict mode. Production
+  commit stays blocked by design (empty `OPENING_STOCK_APPROVED_STATUSES`, `stock.import.commit` granted to no role)
+  until the owner decides OQ-47, OQ-49, RB-5 (and A-04/H-08).
+- **Instruction:** user's "START TASK: R3 / G-07" of 2026-12-10 (E2E verification; strict RBAC; no other task).
+- Git at start: `dev` at `297a16f`; uncommitted D-05 close-out preserved (not reset/stashed); D-05 stack (API :8080,
+  Vite :5173, database `e2e_d05`) left running untouched.
+- **Strict-mode decision (user, 2026-12-10):** the API runs with `RBAC_ALLOW_PROPOSED_GRANTS=false`. Permissions come
+  from test-only APPROVED grants recorded ONLY in a disposable `e2e_g07` database, approver
+  "E2E TEST FIXTURE – not an owner sign-off", reference `E2E-ONLY`. No seed, migration or production grant changes;
+  RB-5, OQ-47, OQ-49 remain owner decisions.
+- **Dependencies re-verified:** G-06 COMPLETE (technical); G-07 backend/frontend committed in `ff54fa8`; D-04, E-01,
+  B-08 COMPLETE; Go integration (strict fake loader) `TestCommitCreatesStockOnceWithProvenance`,
+  `TestCommitRefusesAndCreatesNothing`, `TestCommitRollsBackOnFailureAndRetries`, `TestConcurrentCommitsCreateOnce`.
+- **Acceptance criteria (registry + R3 prompt):**
+  - [x] A: upload → preview counts → approval (second user) → commit → units, OPENING_BALANCE movements, balances
+  - [x] B: replay with the same key returns the same commit; another key 409; no duplicate units/movements
+  - [x] C: a batch with a line blocked at commit is refused whole: 422, zero units/movements, no commit row
+  - [x] D: friendly errors, loading/success, one request per click, no console errors, approval → commit transitions
+  - [x] Strict RBAC: API ignores PROPOSED grants (canary); approve-only and no-permission users cannot commit
+  - [x] Go unit + integration, lint/typecheck, regression green; isolated database, nothing reused
+
+#### Stage 1 — UI
+NOT APPLICABLE — G-07 UI already implemented and integrated (`ff54fa8`); no UI change needed (no defect found).
+
+#### Stage 2 — Backend
+NOT APPLICABLE — no backend change. Strict Go integration (fake loader, `allowProposed=false`) on disposable
+`e2e_g07_it`: openingstock 25 PASS with `-race` (commit once/provenance, refuse-and-create-nothing, statuses not
+approved, rollback-and-retry, concurrent commits create once); full suite 24 ok; go vet / gofmt / swagger-check clean.
+
+#### Stage 3 — Integration
+Real API only (no mocks). Endpoints exercised: `POST /opening-stock-imports`, `GET /opening-stock-imports/:id`,
+`POST /:id/approval`, `POST|GET /:id/commit`, `GET /me`, `GET /stock-reconciliation`, `GET /vehicle-units/:id`.
+
+#### Stage 4 — Browser
+- `ui/e2e/opening-stock-commit.e2e.ts` extended (4 tests × desktop/mobile): two-user approval, lost-response
+  commit with one POST, same-key replay 200 / new-key 409, DB before/after snapshots and ledger, atomic refusal of a
+  batch whose line became a duplicate after approval (422, line A not created), QUALITY_HOLD refusal, 403 for
+  approver and viewer, strict canary. `E2E_STRICT_RBAC=1`, `REQUIRE_E2E_FIXTURES=1`: **8/8 passed twice**.
+  Mutation check: the strict test against a permissive API fails at the strict assertion.
+- Chrome walkthrough (user's Chrome, 127.0.0.1:5174): OSI-000011 previewed → validation errors → cancel (no write)
+  → approved by e2e.approver (approver commit 403) → importer double-click commit = one POST 201 → OSC-000005,
+  MAE-VEH-000007/8; replay 200, new key 409, DB 6→8 units / 6→8 movements / 4→5 commits then unchanged;
+  reconciliation 0 discrepancies; provenance "OSI-000011 · line 3"; console clean.
+- Regression: CI set on fresh `e2e_g07_ci` with CI settings 14/14; Vitest openingstock 48/48, vehicles 74/74 (the
+  D-08 contract test that kept the 2026-11-16 entry INCOMPLETE now passes — fixed in `ff54fa8`); lint, typecheck,
+  prettier, e2e tsc clean. G-06 spec needs supplier/PO/GRN grants not in the strict minimal set (documented).
+
+#### Files
+- Created: `scripts/e2e/strict-test-grants.sh`, `docs/evidence/G-07/strict-e2e-2026-12-10.txt`,
+  `docs/evidence/G-07/screenshots/` (3 Chrome, 4 Playwright).
+- Modified: `ui/e2e/opening-stock-commit.e2e.ts`, `docs/DEVELOPMENT_SETUP.md` (G-07 spec setup + strict mode),
+  this log. No production code, migration, seed, grant or API change.
+
+#### Known issues / pending decisions
+- OQ-47, OQ-49, RB-5, A-04, H-08, OQ-29 — owner decisions; production commit blocked.
+- Not in CI: needs approved statuses and grants (owner) before the job may run it.
+- Out of scope, observed: vehicle page Identifiers card says "As captured on the goods receipt." for opening-stock units.
+- Stack left running for the open Chrome tab: strict API :8091, Vite :5174, database `e2e_g07`.
+
+#### Final status
+COMPLETE (technical verification). Next task not started.
+
 ### H-08 — Opening data import and physical reconciliation (readiness + non-mutating preflight)
 
 - **Status:** INCOMPLETE (2026-11-17) — readiness audit and read-only reconciliation preflight implemented, tested and
@@ -3625,6 +3775,48 @@ INCOMPLETE — readiness + preflight done; H-08 blocked on client data and owner
 - Remote (re-checked at release review): `origin/dev` = `7423d11` (the H-08/G-06 commits are pushed; local `dev` 0 ahead,
   0 behind); CI-01 is uncommitted; `origin/main` = `4ad8413` (a `dev` → `main` PR would carry 19 commits); no open PR;
   the latest GitHub run (2026-10-27) predates the `e2e` job. REMOTE VERIFICATION PENDING.
+
+### R1 / BUG-03 — React Router security upgrade (2026-12-10; audit roadmap R1; not a registry task)
+
+- **Status:** COMPLETE (2026-12-10; uncommitted)
+- **Source:** `docs/reports/PROJECT_AUDIT_REPORT_2026-12-10.md` BUG-03 / R1.
+- **Acceptance criteria:**
+  - [x] react-router at a patched version (≥ 8.5.1), compatible peers/engines, correct lockfile, no `audit fix --force`
+  - [x] `npm audit --omit=dev` shows the advisory resolved
+  - [x] lint, Prettier, typecheck, production build, Vitest pass
+  - [x] auth/navigation/protected-route/RBAC browser tests pass; deep link, refresh, back/forward work
+  - [x] full Playwright suite: no change versus 8.4.0
+- **Previous version:** `react-router` 8.4.0 (`^8.4.0`) — the only React Router package (no `react-router-dom`).
+- **New version:** `react-router` 8.5.1 (`^8.5.1`), the first patched release. It has the same dependencies,
+  peers and engines as 8.4.0. 8.5.2–8.5.4 were not taken: they add behaviour changes the fix does not need.
+- **Advisories resolved:** GHSA-2rq8-3rm6-2w8f (SSR route-manifest DoS) and GHSA-qhgm-jj2j-75wj (turbo-stream
+  prototype pollution), both `>=8.0.0 <8.5.1`. The app is a client-side SPA (`createBrowserRouter`), but the package ships.
+- **Security audit:** `npm audit --omit=dev` went from 1 high to **0 vulnerabilities**. The full audit still lists 11
+  dev-only issues, all unchanged and not shipped: cross-spawn (critical, via eslint), undici (high, via jsdom), and
+  minimatch / typescript-eslint / eslint (moderate). They are not fixed here (out of scope), so this is no claim that
+  the app is vulnerability-free.
+- **Checks:** lint 0, typecheck 0, Prettier 0, build 0; Vitest 438/438.
+- **Targeted Playwright run** (8.5.1): auth, shell, access, isolation, opening-stock, preflight and reconciliation
+  all passed (52 + isolation 2/2 once the documented catalogue/price grants were added).
+- **Full Playwright suite, A/B:** identical fresh DBs, same API and flags.
+  - 8.4.0 (isolated copy of `ui/`) and 8.5.1 both: 83 passed · 33 failed · 12 skipped.
+  - Per-test comparison: **0 differences**.
+  - The 33 failures are the same on both versions, so they predate R1 and are not caused by it: missing per-spec
+    manual grants (FORBIDDEN), shared-DB state (H-08 preflight after the commit/ageing specs), and the timeouts
+    those cause. Not fixed (out of scope).
+- **Chrome walkthrough** (8.5.1):
+  - A deep link while signed out goes to sign-in, then returns to it with the query kept.
+  - Detail ↔ list Back/Forward work, and reload on the detail page keeps the session.
+  - Sidebar navigation moves focus to main; an unknown path shows not-found.
+  - Sign out goes to `/login` and leaves no token in localStorage; Back to a protected page redirects to `/login`.
+- **Files:** modified `ui/package.json`, `ui/package-lock.json`, this log; created `docs/evidence/R1-BUG-03/`
+  (verification, before/after audits, `npm ls`, dependency diff, A/B comparison). No source, backend, schema,
+  migration, auth/RBAC or API change.
+- **Remaining:** the dev-only audit findings above; the 33 full-suite failures need each spec's documented manual
+  grants and fixtures on its own DB (pre-existing; CI runs the 3 mandatory specs, which pass).
+
+#### Final status
+COMPLETE. Next task not started.
 
 <!-- Copy this template for each started task. Update after every stage. -->
 

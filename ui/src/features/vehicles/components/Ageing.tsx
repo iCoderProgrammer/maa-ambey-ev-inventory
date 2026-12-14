@@ -120,8 +120,9 @@ export function AgeingSummaryPanel({
           </h2>
           <p className="text-xs text-muted">
             {summary.total} {summary.total === 1 ? 'vehicle' : 'vehicles'} as of{' '}
-            {formatDate(summary.asOf)} ({summary.timeZone}). Age counts whole days from the posted
-            goods receipt date. {bandSetNote(summary.bandSet)}
+            {formatDate(summary.asOf)} ({summary.timeZone}). Age counts whole days from the approved
+            origin date: the posted goods receipt date or the approved opening-stock date.{' '}
+            {bandSetNote(summary.bandSet)}
           </p>
         </div>
       </div>

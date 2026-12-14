@@ -1,0 +1,13 @@
+# npm audit report
+
+react-router  8.0.0 - 8.5.0
+Severity: high
+React Router: Unauthenticated denial of service via unbounded route-manifest path expansion during SSR document rendering - https://github.com/advisories/GHSA-2rq8-3rm6-2w8f
+React Router: Prototype Pollution via Vendored turbo-stream Deserializer - https://github.com/advisories/GHSA-qhgm-jj2j-75wj
+fix available via `npm audit fix`
+node_modules/react-router
+
+1 high severity vulnerability
+
+To address all issues, run:
+  npm audit fix

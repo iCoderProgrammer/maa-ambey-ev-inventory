@@ -1,0 +1,113 @@
+G-07 — Opening stock commit: strict-mode end-to-end verification (2026-12-10; audit roadmap R3)
+==========================================================================================
+
+Git: dev at 297a16f + uncommitted D-05 close-out (preserved). No production code, migration, seed,
+route or API contract changed by this task.
+
+Environment (local, disposable)
+-------------------------------
+- PostgreSQL container maa-ambey-inventory-postgres-1 (port 5436).
+- Database e2e_g07: created empty, migrated to version 24, prepared by scripts/e2e/setup-ci-database.sh,
+  then scripts/e2e/strict-test-grants.sh (NEW) recorded 6 TEST-ONLY APPROVED grants:
+    inventory_manager: stock.import.preview, stock.import.commit, vehicle_units.view, stock.reconciliation.view
+    accountant:        stock.import.approve, locations.all
+  approver "E2E TEST FIXTURE - not an owner sign-off", ref E2E-ONLY-e2e_g07. Every other grant stays PROPOSED.
+  Guard checked: the script refuses database "maa_ambey_inventory" (exit 1).
+- API bin/api on :8091: APP_ENV=development, RBAC_ALLOW_PROPOSED_GRANTS=false (strict; no proposed-grants warning
+  in the log), OPENING_STOCK_APPROVED_STATUSES=AVAILABLE,RECEIVED_PENDING_PDI (test setting, not OQ-47).
+  (:8081 was already held by another api process not started by this task; left alone.)
+- Vite on 127.0.0.1:5174 proxying to :8091 (separate cookie host from the D-05 stack on localhost:5173/:8080,
+  which was left running and untouched).
+- Users: e2e.catalogue (inventory_manager: import + commit), e2e.approver (accountant: approve only),
+  e2e.catviewer (viewer: nothing).
+
+Playwright — ui/e2e/opening-stock-commit.e2e.ts (extended), desktop + mobile, REQUIRE_E2E_FIXTURES=1, E2E_STRICT_RBAC=1
+------------------------------------------------------------------------------------------------------------------
+Run 1: 8 passed (1.6m). Run 2 (same database, already holding committed stock): 8 passed.
+1. "approve (second user), commit once through a lost response, replay is safe, provenance and ledger"
+   - strict canary: /me of the importer contains preview+commit, NOT stock_items.view (PROPOSED) nor approve
+   - upload → preview PREVIEWED, totalRows 2 / validRows 2, "No inventory records have been created or modified",
+     no commit button on the preview
+   - before approval: "The batch must be approved…", Commit button disabled, importer has no approval form
+   - e2e.approver records the approval through the screen (reference, date, 2 ticks, Yes, confirm dialog);
+     the approver page says it lacks stock.import.commit and its Commit button is disabled; DB unchanged
+   - commit by double-click while the first response is lost (route.fetch then connectionreset):
+     exactly ONE POST with one Idempotency-Key; page asks the server and shows "Committed · OSC-…", 2 units
+   - DB: batch units 0→2, OPENING_BALANCE movements 0→2, commit rows 0→1; totals +2/+2/+1 exactly;
+     each unit: source OPENING_STOCK, row 3/4, movement from_status NULL → its status, quantity 0>1,
+     to_location = unit location, source_id = batch; ledger sum = 2; /stock-reconciliation discrepancies 0
+   - replay same key: 200, Idempotent-Replayed: true, replayed true, unitsCreated 2, COMMITTED
+   - new key: 409 IMPORT_ALREADY_COMMITTED; DB snapshot identical; each chassis exactly once
+   - reload: committed view again, no commit button; vehicle page shows "OSI-… · line 3"; no overflow; no console problems
+2. "a line that became a duplicate after approval refuses the whole batch: nothing is created"
+   - batch 1 (lines A, B) approved; batch 2 (line B) approved and committed first (201)
+   - committing batch 1 via the screen: 422 IMPORT_ROWS_BLOCKED, details exactly [rows[4].chassis_number
+     DUPLICATE…]; "Nothing was committed." shown; no "Committed" heading
+   - DB identical before/after: line A NOT created (0 units), B exists once, no movement, no commit row;
+     the batch keeps its approval and has no commit
+3. "a line with an unapproved status is refused" (QUALITY_HOLD): "Nothing was committed.", STATUS_NOT_APPROVED,
+   DB snapshot identical, 0 commit rows
+4. "users without stock.import.commit cannot commit": approver POST → 403; viewer page "do not have permission",
+   viewer POST → 403; DB snapshot identical
+
+Mutation check: the strict test run against a permissive API (RBAC_ALLOW_PROPOSED_GRANTS=true, database
+e2e_g07_ci) FAILS at the strict permission assertion (line 235) — the strict check is effective.
+
+API log (strict run, POST /opening-stock-imports/:id/commit): 201 ×4, 200 (replay) ×2, 409 ×2, 422 ×4, 403 ×4.
+19 server 5xx log lines all pair with "context canceled" (browser navigated/closed mid-request); none reached
+the page (console clean).
+
+Database after run 1 (e2e_g07): 10 batches; commits only on OSI-000001/3/6/8 (2,1,2,1 units, equal movements);
+the refused batches (atomic, QUALITY_HOLD, denied) have 0 units, 0 movements, no commit row; vehicle_units 6 =
+distinct chassis 6; stock_movements 6, all OPENING_STOCK / OPENING_BALANCE; approver ≠ committer on every batch.
+Note: opening_stock_import_batches.status stays PREVIEWED by design (append-only); the committed state is the
+commit row, reported by the API as batchStatus COMMITTED.
+
+Chrome walkthrough (user's Chrome, Claude in Chrome, tab on http://127.0.0.1:5174)
+---------------------------------------------------------------------------------
+1. e2e.catalogue signed in; uploaded walkthrough-g07.csv (G7-WALK-1 AVAILABLE, G7-WALK-2 RECEIVED_PENDING_PDI, E2EA)
+   → OSI-000011, 2 rows / 2 valid / 0 warnings / 0 errors / 0 duplicates.
+2. Review page as importer: approval needs stock.import.approve ("You do not have it"); Commit disabled.
+   /me permissions = exactly the 4 APPROVED test grants (PROPOSED ignored).
+3. Signed out; e2e.approver signed in. Empty "Review the approval…" → inline errors on every field, nothing sent.
+   Filled PC-WALK-G07 / 2026-11-15 / ticks / Yes → confirm dialog; Cancel → server approval still null;
+   reopened → Record approval → "Approved by E2E e2e.approver". Approver POST commit → 403 FORBIDDEN.
+   (screenshots/chrome-01-approved-by-second-user.jpg)
+4. DB before commit: units 6, movements 6, commits 4, batch units 0.
+5. Signed out; e2e.catalogue signed in. Commit dialog shows batch, 2 lines, approval, PC-WALK-G07; "Commit 2 line(s)"
+   disabled until the acknowledgement is ticked. Ticked, DOUBLE-clicked: network = one GET 404 (no commit yet)
+   + ONE POST 201. Page: Committed · OSC-000005, MAE-VEH-000007 AVAILABLE, MAE-VEH-000008 RECEIVED_PENDING_PDI,
+   "The batch cannot be committed again." (screenshots/chrome-02-committed.jpg)
+6. DB after: units 8, movements 8, commits 5; both units OPENING_STOCK rows 3/4, OPENING_BALANCE 0>1, source = batch.
+7. Replay with the stored key osc-e8412452…: 200, Idempotent-Replayed true, same OSC-000005, 2 units.
+   New key: 409 IMPORT_ALREADY_COMMITTED. Reconciliation: 8 units, 8 movements, 0 discrepancies.
+   DB still 8 / 8 / 5.
+8. Reload: committed view, no commit button. MAE-VEH-000007 shows "Opening stock import OSI-000011 · line 3",
+   origin 15 Jan 2026 (Opening stock). (screenshots/chrome-03-vehicle-provenance.jpg). Console: no errors.
+Observed (out of scope, not changed): the vehicle page's Identifiers card says "As captured on the goods
+receipt." also for an opening-stock unit (D-08 copy).
+
+Backend / unit checks
+---------------------
+- go test -race -v ./internal/modules/openingstock/ on disposable e2e_g07_it (migrated to 24): 25 PASS, incl.
+  TestCommitCreatesStockOnceWithProvenance, TestCommitRefusesAndCreatesNothing, TestCommitBlockedWithoutApprovedStatuses,
+  TestCommitRollsBackOnFailureAndRetries, TestConcurrentCommitsCreateOnce (strict fake loader, allowProposed=false).
+- REQUIRE_INTEGRATION_TESTS=1 go test -count=1 ./… on e2e_g07_it: 24 ok, 9 no test files, exit 0.
+- go vet ./… exit 0; gofmt -l clean.
+- UI: npm run lint 0, npm run typecheck 0, prettier --check e2e src 0, tsc -p tsconfig.e2e.json 0,
+  Vitest src/features/openingstock 3 files / 48 tests passed.
+
+Regression
+----------
+- CI Playwright set (opening-stock, opening-stock-preflight, reconciliation) on fresh e2e_g07_ci with CI's settings
+  (RBAC_ALLOW_PROPOSED_GRANTS=true, empty OPENING_STOCK_APPROVED_STATUSES): 14 passed.
+- opening-stock.e2e.ts (G-06) under the strict minimal grants fails in its fixture helper (GET /suppliers 403) —
+  expected: the strict test grants cover G-07 only; it passes in its documented configuration (above).
+
+Cleanup: e2e_g07_ci and e2e_g07_it dropped; their API/Vite stopped. e2e_g07 + strict API :8091 + Vite :5174 kept
+for the open Chrome tab. D-05 stack (e2e_d05, :8080, :5173) untouched. h08_scratch not touched (not created here).
+
+Owner decisions still open: OQ-47 (approved opening statuses), OQ-49 (warnings at commit, who approves/commits,
+segregation), RB-5 (grants), A-04 (template), H-08 (physical reconciliation), OQ-29 (cost basis).
+Production commit remains blocked: OPENING_STOCK_APPROVED_STATUSES is empty by default and stock.import.commit is
+granted to no role.

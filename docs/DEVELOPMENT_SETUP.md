@@ -284,7 +284,16 @@ cd ui && E2E_BASE_URL=http://localhost:5173 \
   throwaway fixture — brand activation is not possible through the product, audit H-1) and the `E2E_RECON_DB_*`
   variables (psql drift of one unit's received date, restored at the end). It creates and posts seven receipts per
   run through the API with received dates 0/30/31/60/61/90/91 days before the business date. Throwaway database only.
-  The API reads `BUSINESS_TIME_ZONE` (default `Asia/Kolkata`) for stock ages.
+  The API reads `BUSINESS_TIME_ZONE` (default `Asia/Kolkata`) for stock ages. Seven receipts per project need an
+  `E2E_AGEING_PO` with enough open quantity: use a separate PO per project (desktop, mobile).
+  `e2e/ageing-opening-stock.e2e.ts` (E-07 × G-07) needs no PO fixture: it reads the bands from
+  `GET /stock-ageing/configuration`, uploads opening stock through the G-06 screen (one unit per band edge plus one
+  held since 2000-01-01, and a second batch with dates NOT approved), has `E2E_H08_APPROVER_*` approve it, commits it,
+  and posts two goods receipts on the first band edge from fresh POs (`E2E_PO_*`, approved by the same approver). It
+  uses the setup script's grants plus a PROPOSED `stock.import.commit` on `inventory_manager`, an API with
+  `OPENING_STOCK_APPROVED_STATUSES` containing `AVAILABLE` (test setting, not OQ-47) and `RATE_LIMIT_RPS=100
+  RATE_LIMIT_BURST=200` (all requests come from one IP). It CREATES opening-stock and posted units: throwaway
+  database only, never one shared with the H-08 spec.
   `e2e/opening-stock.e2e.ts` (G-06) uses `E2E_CATALOGUE_*` with `stock.import.preview` and `vehicle_units.view` and a
   location in scope, `E2E_CATALOGUE_VIEWER_*` **without** `stock.import.preview`, `E2E_OS_BRAND`/`E2E_OS_MODEL`/
   `E2E_OS_VARIANT` naming an ACTIVE catalogue entry (throwaway fixture) and the `E2E_RECON_DB_*` variables (row counts
@@ -300,10 +309,24 @@ cd ui && E2E_BASE_URL=http://localhost:5173 \
   E2E session (create, migrate, seed, apply the fixture, run, then drop the whole database) — runs on one database
   stay correct because every chassis and reference carries a per-run tag. It uploads a controlled CSV and checks that no stock table changed. The API reads
   `IMPORT_MAX_BYTES`, `IMPORT_MAX_ROWS` and `IMPORT_PREVIEW_TTL`. Throwaway database only.
-  `e2e/opening-stock-commit.e2e.ts` (G-07) uses the same variables, with `E2E_CATALOGUE_*` also holding
-  `stock.import.approve` and `stock.import.commit` (PROPOSED grants, `RBAC_ALLOW_PROPOSED_GRANTS=true`), and an API
-  started with `OPENING_STOCK_APPROVED_STATUSES` containing `AVAILABLE` and not `QUALITY_HOLD` (a test setting, never an
-  owner decision). It approves and commits controlled files — this CREATES vehicle units: throwaway database only.
+  `e2e/opening-stock-commit.e2e.ts` (G-07) uses the same variables plus `E2E_H08_APPROVER_*` (a SECOND user who
+  approves; the importer commits) and `E2E_CATALOGUE_VIEWER_*` (refused). Importer: `stock.import.preview`,
+  `stock.import.commit`, `vehicle_units.view`, `stock.reconciliation.view`; approver: `stock.import.approve`,
+  `locations.all`. API: `OPENING_STOCK_APPROVED_STATUSES=AVAILABLE,RECEIVED_PENDING_PDI` (a test setting, never an
+  owner decision; `QUALITY_HOLD` must stay out). It approves and commits controlled files — this CREATES vehicle
+  units: throwaway database only, never one shared with the H-08 spec.
+  **Strict mode (as run for the G-07 close-out):** after the setup script run
+  `DATABASE_URL=…/e2e_<name> E2E_BIN_DIR=bin scripts/e2e/strict-test-grants.sh` (refuses any database not named
+  `e2e_*`; records the grants above as APPROVED with approver "E2E TEST FIXTURE - not an owner sign-off" — not an
+  owner decision, RB-5 unchanged), start the API with `RBAC_ALLOW_PROPOSED_GRANTS=false`, and run the spec with
+  `E2E_STRICT_RBAC=1`: it then also checks that a PROPOSED grant (`stock_items.view`) does not count. Those minimal
+  grants do not cover the G-06 spec (`opening-stock.e2e.ts` needs supplier/PO/GRN permissions for its fixture unit);
+  run the other specs in their own documented configuration.
+  `e2e/duplicate-identifier-posting.e2e.ts` (D-05 close-out) uses the G-07 setup above plus `E2E_PRICE_APPROVER_*`,
+  `E2E_PO_*` and `E2E_RECON_DB_*`: it commits one opening-stock vehicle, then a goods receipt carrying the same chassis
+  is refused at posting (409 `DUPLICATE_IDENTIFIER`, nothing written), corrected and posted; a chassis from a posted
+  receipt is refused at draft save. It CREATES opening-stock and posted units: run it after the H-08 spec, or on its
+  own database (the H-08 spec expects no opening-stock unit in the database).
   `e2e/opening-stock-preflight.e2e.ts` (H-08) uses `E2E_CATALOGUE_*` (`stock.import.preview` with **two** locations in
   scope), `E2E_CATALOGUE_VIEWER_*` without import permissions, `E2E_OS_*`, optionally `E2E_OS_PENDING_BRAND`/
   `_MODEL`/`_VARIANT` (a catalogue entry pending verification) and `E2E_H08_APPROVER_*` (`stock.import.approve` +
@@ -357,9 +380,13 @@ every pull request: `e2e/opening-stock.e2e.ts` (G-06), `e2e/opening-stock-prefli
   Vite logs), kept 7 days.
 - **Same flow locally:** create an empty `e2e_<name>` database, run the setup script against it, start the API and
   Vite with the job's variables, run the job's `npx playwright test …` command, then drop the database.
-- **Not in CI yet:** `e2e/opening-stock-commit.e2e.ts` (G-07) needs the owner's approved opening statuses
-  (OQ-47/OQ-49c), the warning policy (OQ-49a) and approve/commit grants (RB-5); `e2e/ageing.e2e.ts` (E-07) needs
-  a documented, approved receipt-ready purchase-order fixture (`E2E_AGEING_PO`). Once those exist: add their
+- **Not in CI yet:** `e2e/duplicate-identifier-posting.e2e.ts` (D-05) needs the same G-07 grants and statuses
+  below (it registers its "existing" vehicle through an opening-stock commit) and its own database or ordering after
+  the H-08 spec. `e2e/opening-stock-commit.e2e.ts` (G-07; verified locally in strict mode 2026-12-10) needs the
+  owner's approved opening statuses (OQ-47/OQ-49c), the warning policy (OQ-49a) and approve/commit grants (RB-5)
+  before CI may run it with a non-empty status list; `e2e/ageing.e2e.ts` (E-07) needs
+  a documented, approved receipt-ready purchase-order fixture (`E2E_AGEING_PO`); `e2e/ageing-opening-stock.e2e.ts`
+  (E-07 × G-07) needs the same approved opening statuses and commit grant as the G-07 spec. Once those exist: add their
   variables to the setup script, the spec files to the job's test command, and (G-07) the approved status list to
   the API step.
 

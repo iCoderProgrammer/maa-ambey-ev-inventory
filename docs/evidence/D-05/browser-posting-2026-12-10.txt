@@ -1,0 +1,104 @@
+D-05 close-out — live DUPLICATE_IDENTIFIER through goods receipt posting (D-07)
+==============================================================================
+Date: 2026-12-10 · Base: dev at 297a16f (= origin/dev) · Instruction: "START TASK: R2 / D-05" (browser verification only)
+No production code, migration, grant seed, business rule or identifier policy was changed.
+
+Stack (throwaway, local only)
+-----------------------------
+- PostgreSQL: container maa-ambey-inventory-postgres-1, database e2e_d05 (schema 24), prepared with
+  scripts/e2e/setup-ci-database.sh (CI-01 fixture). Extra PROPOSED test grants on that database only:
+  inventory_manager: stock.import.approve, stock.import.commit (G-07 spec convention), attachments.upload/view,
+  vehicle_units.cost.view, vehicle_units.pdi.record, vehicle_units.pdi.checklist.manage;
+  accountant: goods_receipts.view/manage/over_receipt, catalogue.view, suppliers.view, vehicle_units.view;
+  viewer: goods_receipts.view, vehicle_units.view; user e2e.active (no role).
+- API: bin/api, APP_ENV=development, RBAC_ALLOW_PROPOSED_GRANTS=true,
+  OPENING_STOCK_APPROVED_STATUSES=AVAILABLE (D-05 runs) / AVAILABLE,RECEIVED_PENDING_PDI (G-07 + walkthrough) /
+  empty (CI set) — test settings, not owner decisions.
+- UI: Vite :5173 (restarted with --force: the dev server's dependency cache was stale, "504 Outdated Optimize Dep",
+  blank page for every spec incl. shell.e2e.ts — local tooling, not an app defect).
+
+Why posting (not draft save) is where this conflict appears
+----------------------------------------------------------
+Draft saves compare chassis numbers with other DRAFT/POSTED receipts only (receiving/pgstore.go
+checkChassisElsewhere). A vehicle registered without a receipt — opening stock (G-07) — is therefore caught at
+posting by vehicle_units_chassis_key: vehicles.DuplicateIdentifierError → receiving.IdentifierConflictError →
+409 DUPLICATE_IDENTIFIER, details [{field: lines[i].units[j].chassisNumber, message: "is already registered"}].
+
+Automated browser test — ui/e2e/duplicate-identifier-posting.e2e.ts (REQUIRE_E2E_FIXTURES=1, desktop + Pixel 7)
+-------------------------------------------------------------------------------------------------------------
+Test 1 "posting refuses an already registered chassis, changes nothing, and posts once corrected":
+  - opening-stock vehicle D5-<tag>-OS committed (G-07 API path); its detail page shows the chassis
+  - approved PO (creator + second-user approval) and a draft whose unit carries " d5-<tag>-os " (other case/spaces)
+  - UI Post → exactly one POST; HTTP 409; code DUPLICATE_IDENTIFIER; details exactly
+    [{lines[0].units[0].chassisNumber, "is already registered"}]; body contains neither the other unit's id nor chassis
+  - dialog: "A chassis/frame number is already registered to another vehicle. Nothing was posted:" and
+    "Line 1, unit 1: chassis/frame number — already registered to another vehicle"; no success text; no retry
+  - database identical before/after (psql): vehicle_units count, stock_movements count, units for the receipt (0),
+    receipt status|version (DRAFT, unchanged), PO received quantity (0), rows with that normalised chassis (1);
+    existing unit status|version|location|source unchanged (OPENING_STOCK)
+  - reload: still a draft with Post offered, no registered-units list
+  - editor: chassis corrected → "Draft saved … Stock is unchanged" → Post → "<GRN> posted." (2nd POST only);
+    one unit awaiting PDI; units +1, movements added belong only to the new unit; receipt POSTED; PO received 1;
+    existing unit still unchanged; no horizontal overflow; no console errors
+Test 2 "a chassis registered through a posted receipt is refused at draft save, on its field":
+  - unit registered via receiving path (e2e/receivedUnit.ts); new draft; editor: received 1, unit chassis in lower case
+  - PUT → 409 DUPLICATE, details [lines[0].units[0].chassisNumber]; inline "is already on the posted goods receipt
+    GRN-nnnnnn"; value kept; vehicle_units/stock_movements/receipt version unchanged; no console errors
+Results: 4 passed (desktop + mobile) — run 1, run 2, run 3 (after screenshot change) and run 4 (evidence) all 4/4.
+Strict-mode guard checked: with the env file mis-loaded, all 4 FAILED naming the missing variables (not skipped).
+Screenshots: screenshots/playwright-{desktop,mobile}-d05-{posting-refused,corrected-posted,draft-refused}.png
+
+Visible walkthrough in the user's Chrome (Claude in Chrome, new tab group)
+--------------------------------------------------------------------------
+Data prepared through the API: opening-stock vehicle D5-WALKMXHCHQN0-OS (OPENING_STOCK, AVAILABLE) and
+GRN-000051 (PO-000051) whose unit carries "d5-walkmxhchqn0-os".
+1. Signed in as e2e.catalogue; GRN-000051 Draft; Unit identifiers shows d5-walkmxhchqn0-os.
+2. Post receipt → location E2EA → Post receipt: dialog shows the duplicate message and
+   "Line 1, unit 1: chassis/frame number — already registered to another vehicle", Reference
+   8773970e-b358-4e0d-b725-78096551534b. API log: POST /api/v1/goods-receipts/:id/post status 409 (same request id;
+   no identifier in the log line). psql: GRN DRAFT v2, 0 units for it, 1 row for the chassis (OPENING_STOCK,
+   AVAILABLE), PO received 0.                                         → screenshots/chrome-01-posting-refused.jpg
+3. Cancel → chassis changed to D5-WALKMXHCHQN0-NEW → Save draft ("Draft saved … Stock is unchanged") → Post:
+   "GRN-000051 posted. 1 vehicle unit registered at E2EA, awaiting PDI"; MAE-VEH-000168.
+                                                                      → screenshots/chrome-02-corrected-posted.jpg
+4. GRN-000052 (new draft): received 1, Add unit, chassis d5-walkmxhchqn0-new → Save draft: inline
+   "is already on the posted goods receipt GRN-000051", "Nothing was saved", value kept; psql: DRAFT v1, 0 units.
+                                                                      → screenshots/chrome-03-draft-save-refused.jpg
+Console: no errors or exceptions in the tab.
+
+Backend and database
+--------------------
+- New regression test receiving/post_integration_test.go TestPostRefusesAChassisRegisteredWithoutAReceipt:
+  a registered vehicle whose chassis no receipt carries (test-only setup: guard trigger disabled to detach it,
+  as an opening-stock unit looks to receiving); draft with " ch-reg " saves; posting → 409 DUPLICATE_IDENTIFIER,
+  details exactly [{lines[1].units[1].chassisNumber, "is already registered"}], message without the identifier;
+  stockState (PO, receipt status/version/location, vehicle_units, stock_movements, success audits) unchanged;
+  corrected → posts 2 units. PASS (-race). Before this, no Go test reached DUPLICATE_IDENTIFIER through posting
+  (TestFailedPostingLeavesNothingBehind covers the receipt-level DUPLICATE).
+- D-05/D-07 tests re-run with -race against PostgreSQL: TestDuplicateChassisIsRefusedInEveryBrandAndForm,
+  TestTheDatabaseRefusesDuplicateChassisDirectly, TestConcurrentRegistrationsOfOneChassisLetExactlyOneThrough,
+  TestManyParallelRegistrationsOfOneChassis (8 parallel → exactly one), TestUniquenessMigration*,
+  TestPostIdempotencyAndConcurrency, TestFailedPostingLeavesNothingBehind, TestPost* … all PASS.
+- Full suite: REQUIRE_INTEGRATION_TESTS=1 go test -count=1 ./... → 24/24 packages ok; go vet ok; gofmt clean.
+
+Regression
+----------
+- Vitest receiving + vehicles: 7 files, 104 tests passed.
+- Playwright (desktop + mobile), documented grants/config applied:
+  goods-receipt-posting (D-07) 2/2, goods-receipts (D-03) 4/4, opening-stock-commit (G-07) 6/6, D-05 4/4.
+- CI-mandatory set on a FRESH database e2e_d05_ci with the CI job's exact config (statuses empty, strict mode):
+  opening-stock, opening-stock-preflight, reconciliation → 14 passed, 0 failed/flaky/skipped; check-playwright-
+  results.mjs gate ✓.
+- Same CI set on the shared e2e_d05 database: H-08 "after a recorded approval…" failed 2/2 because it asserts that
+  the WHOLE database holds no opening-stock unit (line 302) while the G-07 and D-05 specs had committed some.
+  Test-data interaction, not a product regression (passes on a fresh database); documented in DEVELOPMENT_SETUP.
+- NOT VERIFIED: vehicles.e2e.ts (D-08) — fails in fixture setup (location option its own documented layout
+  expects; the CI fixture's two-location layout differs). Not related to D-05; no code change made for it.
+- First regression attempt failures (posting/D-03/G-07/H-08) were all missing documented grants or API config;
+  each passed once its documented prerequisites were applied (above).
+
+Observed, out of scope (not fixed)
+----------------------------------
+- After posting, a receipt line whose received quantity equals the ordered quantity shows the warning
+  "Over-receipt not authorised" (GRN-000051: ordered 1, 1/1/0). receiving/rules.go lineWarnings computes excess
+  against availability that already includes this receipt's posted quantity. D-03/D-07 display defect.
