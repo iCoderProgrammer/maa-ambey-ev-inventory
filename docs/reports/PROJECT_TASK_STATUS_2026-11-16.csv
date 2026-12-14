@@ -1,0 +1,66 @@
+Task ID,Feature,Priority,Status,Frontend Status,Backend Status,Database Status,Test Status,Evidence,Commit Hash,Blocker,Next Action
+A-01,Launch brand roster and activation evidence,P0,PARTIALLY_COMPLETED,NOT_APPLICABLE,NOT_APPLICABLE,COMPLETE (3 PENDING_VERIFICATION brands seeded),NOT_APPLICABLE,docs/client-inputs/launch-brand-roster.md; seeds/0001_initial_brands.sql,7b35af7,Per-brand supplier/authorisation/catalogue evidence not supplied by client,Collect client evidence per brand and record it in the roster document
+A-02,Legal and billing data,P0,BLOCKED,NOT_APPLICABLE,NOT_APPLICABLE,NOT_APPLICABLE,NOT_APPLICABLE,No docs/client-inputs/billing-and-legal-signoff.md,,Client legal/GST values and accountant sign-off,Create the sign-off template and send to client/accountant
+A-03,Brand-specific model catalogues,P0,BLOCKED,NOT_APPLICABLE,NOT_APPLICABLE,NOT_APPLICABLE,NOT_APPLICABLE,No docs/client-inputs/brand-catalogue-template.md,,Verified catalogue/warranty/identifier data from client/supplier,Create the catalogue template and send to client
+A-04,Opening-stock import template,P0,NOT_STARTED,NOT_APPLICABLE,NOT_APPLICABLE,NOT_APPLICABLE,NOT_APPLICABLE,No docs/client-inputs/opening-stock-template.csv,,None to create template (actual stock data pending),Create template + data dictionary + validation rules
+A-05,Role permission matrix,P0,BLOCKED,NOT_APPLICABLE,NOT_APPLICABLE,PARTIAL (permission catalogue; all grants PROPOSED),NOT_APPLICABLE,No docs/client-inputs/role-permission-matrix.md; RBAC_ALLOW_PROPOSED_GRANTS=false default,,Owner sign-off (RB-5),Create PROPOSED matrix document and obtain owner sign-off
+A-06,Delivery checklist rules,P0,BLOCKED,NOT_APPLICABLE,NOT_APPLICABLE,NOT_APPLICABLE,NOT_APPLICABLE,No docs/client-inputs/delivery-checklist-decisions.md,,Owner decision on mandatory/conditional items,Create decision template and send to owner
+B-01,Repository and environment strategy,P0,COMPLETED,COMPLETE,COMPLETE,COMPLETE,PASS,Makefile; docker-compose.yml; .env.example; ADR-001/002,2e3b708,,None
+B-02,"Lint, type-check, tests and CI",P0,COMPLETED,COMPLETE,COMPLETE,NOT_APPLICABLE,PASS (re-run 2026-11-16),make ci targets; .github/workflows/ci.yml; remote CI green 2026-10-27,2e3b708,,Optionally run CI on dev pushes (L-3)
+B-03,React application shell,P0,COMPLETED,COMPLETE,NOT_APPLICABLE,NOT_APPLICABLE,PASS (shell.e2e.ts re-run),ui/src/app/routes.tsx; navigation.ts; layout components,2e3b708,,None
+B-04,Go API bootstrap and OpenAPI,P0,COMPLETED,COMPLETE,COMPLETE,NOT_APPLICABLE,PASS (swagger-check re-run),internal/server; internal/httpx; internal/middleware; docs/openapi,2e3b708,,None
+B-05,PostgreSQL and migration baseline,P0,COMPLETED,COMPLETE,COMPLETE,COMPLETE (000001; up/down/up re-run),PASS,cmd/migrate; migrations/; seeds/; TestMigrationsRoundTrip,455c0a8,,Add least-privilege runtime role before H-10 (M-2)
+B-06,Authentication and session handling,P0,COMPLETED,COMPLETE,COMPLETE,COMPLETE (000002),PASS (auth.e2e.ts re-run),internal/modules/auth; HttpOnly SameSite=Strict cookie; CSRF header,455c0a8,,None
+B-07,RBAC and location scope,P0,COMPLETED,COMPLETE,COMPLETE,COMPLETE (000004),PASS (access.e2e.ts re-run),internal/modules/access; deny-by-default Require/Scope,b5267c4; 2b27cca,Grants pending A-05 (not a task blocker),Per-user brand scope decision in A-05 (M-3)
+B-08,Append-only audit event framework,P0,COMPLETED,NOT_APPLICABLE (no viewer; no owning task),COMPLETE,COMPLETE (000003/000005 triggers),PASS,internal/audit; audit_events triggers refuse UPDATE/DELETE/TRUNCATE,b5267c4; 09a1726,,Owner decision on audit-viewer task (M-4)
+B-09,Private attachment service,P0,COMPLETED,COMPLETE,COMPLETE,COMPLETE (000006),PASS,internal/modules/attachments; signed links; nosniff+CSP; audited downloads,77eb78d,Production storage provider pending (OQ-10),None until H-06/H-10
+C-01,Brand/model/variant database schema,P0,COMPLETED,NOT_APPLICABLE,NOT_APPLICABLE,COMPLETE (000007 composite brand FKs),PASS,migrations/000007_create_catalogue.up.sql,a7eb952,,None
+C-02,Catalogue API and validation,P0,COMPLETED,COMPLETE (client/hooks),COMPLETE,COMPLETE (000008),PASS,internal/modules/catalogue; activation readiness gate,20429e0,,None (see H-1 for pending activation checks)
+C-03,Catalogue and brand management UI,P0,COMPLETED,COMPLETE,NOT_APPLICABLE,NOT_APPLICABLE,PASS (catalogue-ui.e2e.ts re-run),ui/src/features/catalogue,9609244,,None
+C-04,Effective-dated price history,P0,COMPLETED,COMPLETE,COMPLETE,COMPLETE (000009),PASS,internal/modules/pricing; maker-checker; immutable approved prices,2594848,Price data pending (business),None
+C-05,Seed verified multi-brand catalogue,P0,BLOCKED,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_RUN,None,,A-01 evidence; A-03 verified catalogue; H-1 activation gap,Wait for client data; resolve H-1
+C-06,Brand-specific rules and isolation tests,P0,PARTIALLY_COMPLETED,COMPLETE,COMPLETE,NOT_APPLICABLE,PASS (isolation.e2e.ts re-run after documented grants),internal/isolation; ui/e2e/isolation.e2e.ts,43be033,Warranty/identifier rules not built (no owning task); exports need G-05; per-user brand scope RB-5,Owner decision on warranty/identifier-rule task (H-1/DC-7)
+D-01,Supplier master,P0,COMPLETED,COMPLETE,COMPLETE,COMPLETE (000010),PASS,internal/modules/suppliers; verified supplier-brand links,f4034a2,,None
+D-02,Purchase order lifecycle,P0,COMPLETED,COMPLETE,COMPLETE,COMPLETE (000011),PASS,internal/modules/purchasing; activation chain check rules.go:99,4a5a9c0,Thresholds/approvers pending (OQ-21),None
+D-03,Goods receipt draft workflow,P0,COMPLETED,COMPLETE,COMPLETE,COMPLETE (000012),PASS,internal/modules/receiving,e962ee6,,Fix or decide brand re-check on receiving (M-1)
+D-04,Vehicle unit registry,P0,COMPLETED,COMPLETE (client/hooks),COMPLETE,COMPLETE (000013),PASS,internal/modules/vehicles; guard trigger; immutable unit events,25a5578; ba7ca84,,None
+D-05,Duplicate vehicle identifier controls,P0,PARTIALLY_COMPLETED,COMPLETE,COMPLETE,COMPLETE (000014 unique normalised chassis),PARTIAL (Go race + posting tests pass; live posting conflict not browser-verified),vehicles duplicate_integration_test.go; receiving post_integration_test.go,e4c3fa3; fb8a368,OQ-4 motor/battery/charger; OQ-26 separators,Run live DUPLICATE_IDENTIFIER browser re-verification and update log
+D-06,PDI checklist and disposition,P0,COMPLETED,COMPLETE,COMPLETE,COMPLETE (000019),PASS,internal/modules/pdi; append-only inspections,e82572d; 3713a7b,Checklist content OQ-41; dispositions OQ-31,None
+D-07,Atomic receipt posting transaction,P0,COMPLETED,COMPLETE,COMPLETE,COMPLETE (000020),PASS,receiving/post.go; post_integration_test.go,2a70a65; fbb09a4,,None (see M-1)
+D-08,Vehicle list and detail UI,P0,COMPLETED,COMPLETE,COMPLETE,NOT_APPLICABLE,PASS,ui/src/features/vehicles; GET /vehicle-units,1b3b2ad; 02a109a,,None
+D-09,QR/barcode lookup and print,P0 (doc: P1/P0 if scanner needed),NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_RUN,None,,Dependencies met; scanner need unconfirmed (DC-2),Owner confirms priority
+E-01,Append-only stock movement API,P0,COMPLETED,COMPLETE (client/hooks),COMPLETE,COMPLETE (000015 append-only + reconcile trigger),PASS,internal/modules/stock; ledger_integration_test.go,9efe1cf; 21a28c0,,None
+E-02,Stock movement timeline UI,P0,COMPLETED,COMPLETE,COMPLETE,NOT_APPLICABLE,PASS,stock/timeline.go; ui TimelinePages.tsx,2b06c7e; b122188,,None
+E-03,Spare/accessory SKU master,P0,COMPLETED,COMPLETE,COMPLETE,COMPLETE (000016),PASS,internal/modules/stockitems,78aa5e0; 3898301,,None
+E-04,Parts receipts and issues,P0,COMPLETED,COMPLETE,COMPLETE,COMPLETE (000017 not-negative CHECK),PASS,stock/parts.go; parts_integration_test.go,98a5207; 43c250e,SERIAL parts refused (OQ-38),None
+E-05,Stock count and adjustment approval,P0,COMPLETED,COMPLETE,COMPLETE,COMPLETE (000018),PASS,stock/counts.go; counts_integration_test.go,ab77cbe; 893dd43; 2c6fd81,Threshold policy OQ-40,None
+E-06,Ledger reconciliation job/report,P0,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_RUN,None (only write-time reconcile triggers exist),,None (dependencies E-01/D-04/E-04 verified),RECOMMENDED NEXT TASK after D-05 re-verification
+E-07,Stock ageing calculations,P0,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_RUN,None,,None (dependencies met),Start after E-06
+F-01,Customer master,P0,NOT_STARTED,NOT_STARTED (placeholder page),NOT_STARTED,NOT_STARTED,NOT_RUN,None,,None (dependencies met),Start after E-07
+F-02,Quotation builder and price snapshot,P0,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_RUN,None,,F-01; real use needs approved prices and an active brand (H-1),Start after F-01
+F-03,Discount approval workflow,P0,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_RUN,None,,F-02; discount limits (A-05),Wait for F-02
+F-04,Reservation lifecycle,P0,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_RUN,None,,F-01; F-02,Wait for dependencies
+F-05,Reservation expiry job,P0,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_RUN,None,,F-04,Wait for dependencies
+F-06,Sales order workflow,P0,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_RUN,None,,F-02; F-03; F-04,Wait for dependencies
+F-07,Atomic sale finalisation,P0,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_RUN,None,,F-06; F-04; F-08; F-09,Wait for dependencies
+F-08,Payment receipt tracking,P0,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_RUN,None,,F-06,Wait for dependencies
+F-09,Delivery checklist,P0,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_RUN,None,,F-06; A-06 policy for production,Wait for dependencies
+F-10,"Invoice, receipt and delivery templates",P0,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_RUN,None,,F-07; F-08; A-02 and accountant sign-off; OQ-7,Wait for dependencies and client data
+F-11,"Cancellation, return and reversal workflow",P0 (doc: P1; basic cancellation P0),NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_RUN,None,,F-07; F-08,Wait for dependencies
+G-01,Dashboard metrics,P0,NOT_STARTED,PARTIAL (static navigation tiles only),NOT_STARTED,NOT_STARTED,NOT_RUN,ui/src/features/dashboard/DashboardPage.tsx,,F-07; F-08,Wait for dependencies
+G-02,Inventory reports,P0,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_RUN,None,,E-07,Wait for E-07
+G-03,Sales and collections reports,P0,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_RUN,None,,F-07; F-08; F-10,Wait for dependencies
+G-04,Pending procurement/PDI/reservation queues,P0,NOT_STARTED,NOT_STARTED (D-06 PDI queue exists separately),NOT_STARTED,NOT_STARTED,NOT_RUN,None,,F-04; F-05,Wait for dependencies
+G-05,CSV/XLSX export framework,P0,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_RUN,None,,G-02; G-03,Wait for dependencies
+G-06,Opening stock import preview,P0,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_RUN,None,,Dependencies met; A-04 template needed for content,Produce A-04 template first
+G-07,Opening stock import commit and idempotency,P0,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_STARTED,NOT_RUN,None,,G-06,Wait for G-06
+H-01,Unit and integration test suite,P0,NOT_STARTED,NOT_APPLICABLE,NOT_APPLICABLE,NOT_APPLICABLE,PARTIAL (per-task suites exist and pass),322 Go Test functions; 367 Vitest tests,,Relevant feature tasks,Consolidate after feature epics
+H-02,End-to-end critical workflows,P0,NOT_STARTED,NOT_APPLICABLE,NOT_APPLICABLE,NOT_APPLICABLE,PARTIAL (18 per-task Playwright specs),ui/e2e/*.e2e.ts,,F-04; F-07; F-09,Wait for dependencies
+H-03,Concurrency and idempotency tests,P0,NOT_STARTED,NOT_APPLICABLE,NOT_APPLICABLE,NOT_APPLICABLE,PARTIAL (D-05/D-07/E-04 race tests),duplicate_integration_test.go; post_integration_test.go,,F-04; F-05; F-07; G-07,Wait for dependencies
+H-04,Security and access tests,P0,NOT_STARTED,NOT_APPLICABLE,NOT_APPLICABLE,NOT_APPLICABLE,PARTIAL (negative permission tests per module),access/isolation integration tests,,G-05,Wait for dependencies
+H-05,Performance checks and indexes,P0,NOT_STARTED,NOT_APPLICABLE,NOT_APPLICABLE,NOT_APPLICABLE,PARTIAL (E-02 timing sample),docs/evidence/E-02/backend-verification.txt,,Core list/search/report endpoints,Wait for reports
+H-06,Backup and restore drill,P0,NOT_STARTED,NOT_APPLICABLE,NOT_APPLICABLE,NOT_APPLICABLE,NOT_RUN,None,,Production-like environment; OQ-5,Owner decides hosting (OQ-5)
+H-07,Staging/UAT and defect triage,P0,NOT_STARTED,NOT_APPLICABLE,NOT_APPLICABLE,NOT_APPLICABLE,NOT_RUN,None,,All P0 feature tasks,Wait for dependencies
+H-08,Opening data import and physical reconciliation,P0,NOT_STARTED,NOT_APPLICABLE,NOT_APPLICABLE,NOT_APPLICABLE,NOT_RUN,None,,G-06; G-07; E-06; client stock data,Wait for dependencies
+H-09,Training documentation and runbooks,P0,NOT_STARTED,NOT_APPLICABLE,NOT_APPLICABLE,NOT_APPLICABLE,NOT_RUN,None,,Stable workflows,Wait for dependencies
+H-10,Production rollout and smoke test,P0,NOT_STARTED,NOT_APPLICABLE,NOT_APPLICABLE,NOT_APPLICABLE,NOT_RUN,None,,H-04; H-05; H-06; H-07; H-08; OQ-5; OQ-10; M-2,Wait for dependencies

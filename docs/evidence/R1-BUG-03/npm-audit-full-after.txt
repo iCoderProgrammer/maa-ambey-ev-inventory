@@ -1,0 +1,12 @@
+npm audit (all deps incl. dev) after upgrade: {'info': 0, 'low': 0, 'moderate': 9, 'high': 1, 'critical': 1, 'total': 11}
+  @eslint/config-array                     moderate  direct=False range=0.23.0 - 0.23.5
+  @typescript-eslint/eslint-plugin         moderate  direct=False range=6.16.0 - 8.72.2
+  @typescript-eslint/parser                moderate  direct=False range=6.16.0 - 8.72.2
+  @typescript-eslint/type-utils            moderate  direct=False range=6.16.0 - 8.72.2
+  @typescript-eslint/typescript-estree     moderate  direct=False range=6.16.0 - 8.72.2
+  @typescript-eslint/utils                 moderate  direct=False range=6.16.0 - 8.72.2
+  cross-spawn                              critical  direct=False range=7.0.0 - 7.1.0
+  eslint                                   moderate  direct=True range=10.0.0-alpha.0 - 10.14.0
+  minimatch                                moderate  direct=False range=7.0.0 - 11.0.7
+  typescript-eslint                        moderate  direct=True range=<=8.72.2
+  undici                                   high      direct=False range=7.0.0 - 7.30.0

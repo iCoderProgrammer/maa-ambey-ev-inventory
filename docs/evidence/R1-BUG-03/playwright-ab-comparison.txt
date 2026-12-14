@@ -1,0 +1,79 @@
+== 8.4.0 baseline (fresh e2e_r1_base) failures
+A Counter({'expected': 83, 'unexpected': 33, 'skipped': 12})
+desktop catalogue-ui.e2e.ts | Test timeout of 30000ms exceeded.
+desktop catalogue.e2e.ts | Error: expect(received).toBe(expected) // Object.is equality  Expected: 200 Received: 403
+desktop duplicate-identifier-posting.e2e.ts | Error: POST /opening-stock-imports/<id>/approval: {"error":{"code":"FORBIDDEN"
+desktop goods-receipt-posting.e2e.ts | Error: POST /goods-receipts: {"error":{"code":"FORBIDDEN","message":"You do not have permission to do this.","
+desktop goods-receipts.e2e.ts | Test timeout of 180000ms exceeded.
+desktop opening-stock-preflight.e2e.ts | Error: expect(locator).toContainText(expected) failed  Locator: getByRole('list', { name: 'Blockers' }) Expect
+desktop opening-stock-preflight.e2e.ts | Error: expect(locator).toContainText(expected) failed  Locator: getByLabel('Preflight summary').getByText('Val
+desktop parts-stock.e2e.ts | Error: expect(locator).toHaveCount(expected) failed  Locator:  getByRole('dialog', { name: 'Receive stock' }) 
+desktop parts.e2e.ts | Test timeout of 30000ms exceeded.
+desktop pdi.e2e.ts | Test timeout of 150000ms exceeded.
+desktop prices.e2e.ts | Error: expect(locator).toBeVisible() failed  Locator: getByRole('table', { name: 'Price history' }) Expected: 
+desktop purchase-orders.e2e.ts | Test timeout of 120000ms exceeded.
+desktop purchase-orders.e2e.ts | Error: expect(received).toBe(expected) // Object.is equality  Expected: "SELF_APPROVAL_NOT_ALLOWED" Received: 
+desktop stock-counts.e2e.ts | Test timeout of 150000ms exceeded.
+desktop stock-movements.e2e.ts | Error: POST /pdi-checklist-items: {"error":{"code":"FORBIDDEN","message":"You do not have permission to do thi
+desktop suppliers.e2e.ts | Test timeout of 150000ms exceeded.
+desktop vehicles.e2e.ts | Error: {"error":{"code":"FORBIDDEN","message":"You do not have permission to do this.","requestId":"ac056371-f
+mobile catalogue-ui.e2e.ts | Error: expect(locator).toBeVisible() failed  Locator: getByRole('list', { name: 'Brands' }) Expected: visible 
+mobile duplicate-identifier-posting.e2e.ts | Error: POST /opening-stock-imports/<id>/approval: {"error":{"code":"FORBIDDEN"
+mobile goods-receipt-posting.e2e.ts | Error: POST /goods-receipts: {"error":{"code":"FORBIDDEN","message":"You do not have permission to do this.","
+mobile goods-receipts.e2e.ts | Test timeout of 180000ms exceeded.
+mobile opening-stock-preflight.e2e.ts | Error: expect(locator).toContainText(expected) failed  Locator: getByRole('list', { name: 'Blockers' }) Expect
+mobile opening-stock-preflight.e2e.ts | Error: expect(locator).toContainText(expected) failed  Locator: getByLabel('Preflight summary').getByText('Val
+mobile parts-stock.e2e.ts | Error: expect(locator).toHaveCount(expected) failed  Locator:  getByRole('dialog', { name: 'Receive stock' }) 
+mobile parts.e2e.ts | Test timeout of 30000ms exceeded.
+mobile pdi.e2e.ts | Test timeout of 150000ms exceeded.
+mobile prices.e2e.ts | Error: expect(locator).toBeVisible() failed  Locator: getByRole('list', { name: 'Price history' }) Expected: v
+mobile purchase-orders.e2e.ts | Test timeout of 120000ms exceeded.
+mobile purchase-orders.e2e.ts | Error: expect(received).toBe(expected) // Object.is equality  Expected: "SELF_APPROVAL_NOT_ALLOWED" Received: 
+mobile stock-counts.e2e.ts | Test timeout of 150000ms exceeded.
+mobile stock-movements.e2e.ts | Error: POST /pdi-checklist-items: {"error":{"code":"FORBIDDEN","message":"You do not have permission to do thi
+mobile suppliers.e2e.ts | Test timeout of 150000ms exceeded.
+mobile vehicles.e2e.ts | Error: {"error":{"code":"FORBIDDEN","message":"You do not have permission to do this.","requestId":"472126b9-9
+
+== 8.5.1 (fresh e2e_r1_new) failures
+A Counter({'expected': 83, 'unexpected': 33, 'skipped': 12})
+desktop catalogue-ui.e2e.ts | Test timeout of 30000ms exceeded.
+desktop catalogue.e2e.ts | Error: expect(received).toBe(expected) // Object.is equality  Expected: 200 Received: 403
+desktop duplicate-identifier-posting.e2e.ts | Error: POST /opening-stock-imports/<id>/approval: {"error":{"code":"FORBIDDEN"
+desktop goods-receipt-posting.e2e.ts | Error: POST /goods-receipts: {"error":{"code":"FORBIDDEN","message":"You do not have permission to do this.","
+desktop goods-receipts.e2e.ts | Test timeout of 180000ms exceeded.
+desktop opening-stock-preflight.e2e.ts | Error: expect(locator).toContainText(expected) failed  Locator: getByRole('list', { name: 'Blockers' }) Expect
+desktop opening-stock-preflight.e2e.ts | Error: expect(locator).toContainText(expected) failed  Locator: getByLabel('Preflight summary').getByText('Val
+desktop parts-stock.e2e.ts | Error: expect(locator).toHaveCount(expected) failed  Locator:  getByRole('dialog', { name: 'Receive stock' }) 
+desktop parts.e2e.ts | Test timeout of 30000ms exceeded.
+desktop pdi.e2e.ts | Test timeout of 150000ms exceeded.
+desktop prices.e2e.ts | Error: expect(locator).toBeVisible() failed  Locator: getByRole('table', { name: 'Price history' }) Expected: 
+desktop purchase-orders.e2e.ts | Test timeout of 120000ms exceeded.
+desktop purchase-orders.e2e.ts | Error: expect(received).toBe(expected) // Object.is equality  Expected: "SELF_APPROVAL_NOT_ALLOWED" Received: 
+desktop stock-counts.e2e.ts | Test timeout of 150000ms exceeded.
+desktop stock-movements.e2e.ts | Error: POST /pdi-checklist-items: {"error":{"code":"FORBIDDEN","message":"You do not have permission to do thi
+desktop suppliers.e2e.ts | Test timeout of 150000ms exceeded.
+desktop vehicles.e2e.ts | Error: {"error":{"code":"FORBIDDEN","message":"You do not have permission to do this.","requestId":"5aff5953-0
+mobile catalogue-ui.e2e.ts | Error: expect(locator).toBeVisible() failed  Locator: getByRole('list', { name: 'Brands' }) Expected: visible 
+mobile duplicate-identifier-posting.e2e.ts | Error: POST /opening-stock-imports/<id>/approval: {"error":{"code":"FORBIDDEN"
+mobile goods-receipt-posting.e2e.ts | Error: POST /goods-receipts: {"error":{"code":"FORBIDDEN","message":"You do not have permission to do this.","
+mobile goods-receipts.e2e.ts | Test timeout of 180000ms exceeded.
+mobile opening-stock-preflight.e2e.ts | Error: expect(locator).toContainText(expected) failed  Locator: getByRole('list', { name: 'Blockers' }) Expect
+mobile opening-stock-preflight.e2e.ts | Error: expect(locator).toContainText(expected) failed  Locator: getByLabel('Preflight summary').getByText('Val
+mobile parts-stock.e2e.ts | Error: expect(locator).toHaveCount(expected) failed  Locator:  getByRole('dialog', { name: 'Receive stock' }) 
+mobile parts.e2e.ts | Test timeout of 30000ms exceeded.
+mobile pdi.e2e.ts | Test timeout of 150000ms exceeded.
+mobile prices.e2e.ts | Error: expect(locator).toBeVisible() failed  Locator: getByRole('list', { name: 'Price history' }) Expected: v
+mobile purchase-orders.e2e.ts | Test timeout of 120000ms exceeded.
+mobile purchase-orders.e2e.ts | Error: expect(received).toBe(expected) // Object.is equality  Expected: "SELF_APPROVAL_NOT_ALLOWED" Received: 
+mobile stock-counts.e2e.ts | Test timeout of 150000ms exceeded.
+mobile stock-movements.e2e.ts | Error: POST /pdi-checklist-items: {"error":{"code":"FORBIDDEN","message":"You do not have permission to do thi
+mobile suppliers.e2e.ts | Test timeout of 150000ms exceeded.
+mobile vehicles.e2e.ts | Error: {"error":{"code":"FORBIDDEN","message":"You do not have permission to do this.","requestId":"d8b8ed66-7
+
+== per-test diff 8.4.0 vs 8.5.1 (fresh DBs): lines starting DIFF = differences
+A Counter({'expected': 83, 'unexpected': 33, 'skipped': 12})
+B Counter({'expected': 83, 'unexpected': 33, 'skipped': 12})
+
+== per-test diff 8.4.0 vs first 8.5.1 run (e2e_r1)
+A Counter({'expected': 83, 'unexpected': 33, 'skipped': 12})
+B Counter({'expected': 83, 'unexpected': 33, 'skipped': 12})

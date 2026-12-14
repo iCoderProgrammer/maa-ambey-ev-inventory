@@ -1,0 +1,83 @@
+R1 / BUG-03 — React Router security upgrade (2026-12-10; audit roadmap R1)
+==========================================================================
+
+Git: dev at 297a16f + uncommitted D-05, G-07, E-07 close-outs (preserved; not reset/stashed/committed).
+
+Before
+------
+- ui/package.json "react-router": "^8.4.0"; lockfile react-router 8.4.0. Only React Router package in the tree
+  (no react-router-dom, @react-router/*). Transitive deps: cookie-es ^3.1.1, @remix-run/route-pattern ^0.22.1.
+- npm audit --omit=dev: 1 high — react-router 8.0.0 - 8.5.0 (npm-audit-omit-dev-before.txt):
+  GHSA-2rq8-3rm6-2w8f  unauthenticated DoS via unbounded route-manifest path expansion during SSR document rendering
+  GHSA-qhgm-jj2j-75wj  prototype pollution via vendored turbo-stream deserializer
+  Both: vulnerable >=8.0.0 <8.5.1.
+- App usage: client-side SPA, createBrowserRouter + RouterProvider (src/main.tsx); Link, NavLink, useNavigate,
+  useParams, useLocation, useSearchParams, Navigate, Outlet, errorElement/useRouteError/isRouteErrorResponse;
+  createMemoryRouter in unit tests. No SSR, framework mode, loaders/actions with turbo-stream, or RSC.
+
+Version choice
+--------------
+Available 8.x: ... 8.4.0, 8.5.0, 8.5.1, 8.5.2, 8.5.3, 8.5.4. Chose 8.5.1: first patched release, smallest change.
+Same dependencies, peers (react/react-dom >=19.2.7; installed 19.3.0) and engines (node >=22.22.0; local 26.13.1)
+as 8.4.0. 8.5.2-8.5.4 add behaviour changes (redirect/href/path validation tightening, absolute child path
+errors, 307/308 handling) not needed for the fix. Installed with `npm install react-router@8.5.1` (no
+`npm audit fix`, no --force).
+
+After
+-----
+- ui/package.json "^8.5.1"; lockfile: only the react-router entry changed (version, resolved, integrity, and the
+  package's own optional @types/react / @types/react-dom peer metadata). dependency-diff.patch.
+- npm ls react-router: react-router@8.5.1 (npm-ls-react-router-after.txt). Vite dev bundle banner: "react-router v8.5.1".
+- npm audit --omit=dev: found 0 vulnerabilities (npm-audit-omit-dev-after.txt). Advisory resolved.
+- npm audit incl. dev (npm-audit-full-after.txt): 11 remain, ALL dev-only tooling, unchanged by R1, not shipped:
+  cross-spawn (critical; via eslint), undici (high; via jsdom), minimatch + @typescript-eslint/* + eslint +
+  typescript-eslint + @eslint/config-array (moderate). Not fixed (out of scope). This is not a claim that the
+  application is vulnerability-free.
+
+Checks (ui/)
+------------
+npm run lint 0 · npm run typecheck 0 · prettier --check . 0 · npm run build 0 (existing chunk-size warning only)
+Vitest: 39 files / 438 tests passed (--maxWorkers=4; includes router/route tests using createMemoryRouter,
+RequireAuth/permission gate, navigation and not-found tests).
+
+Playwright — targeted (8.5.1; throwaway DB e2e_r1, CI setup + documented auth/roles/catalogue/price grants)
+---------------------------------------------------------------------------------------------------------
+auth (11 × 2: deep link → sign-in → return, session survives reload, sign-out ends server session, expired
+session → sign-in, CSRF, outage, throttling), shell (sidebar/drawer navigation + focus, not-found, theme,
+no sideways scroll), access (no grants → gated links hidden, direct URL "Access denied", API 403; roles user),
+isolation (stale cross-brand links cleaned), opening-stock, opening-stock-preflight, reconciliation:
+52 passed + isolation 2/2 after adding the documented catalogue/price grants (first attempt 403 = missing grants).
+Skipped 2 = by design (desktop-only / mobile-only test per project).
+
+Playwright — full suite A/B (identical fresh DBs, same API binary/flags, 1 worker, desktop + mobile)
+---------------------------------------------------------------------------------------------------
+- 8.4.0: isolated copy of ui/ in the scratchpad with the original package.json/lockfile (npm ci), Vite :5179,
+  DB e2e_r1_base → 83 passed · 33 failed · 12 skipped.
+- 8.5.1: working tree ui/, Vite :5178, DB e2e_r1_new → 83 passed · 33 failed · 12 skipped.
+- Per-test comparison (project + file + title + status): 0 differences (playwright-ab-comparison.txt).
+  An earlier 8.5.1 run on e2e_r1 also matched 8.4.0 exactly.
+- The 33 failures are identical on both versions, therefore pre-existing / environmental, not caused by R1:
+  FORBIDDEN from the API (manual grants each spec documents were not all applied — goods receipts, PDI checklist,
+  opening-stock approval, vehicles, catalogue), shared-database state (opening-stock-preflight passes on a clean DB
+  but fails after the commit/ageing specs created units — documented "never share with H-08"), and timeouts that
+  follow from missing fixtures/grants (purchase-orders, suppliers, parts, stock-counts, pdi, goods-receipts).
+  Not investigated or fixed (out of R1 scope).
+- 12 skipped on both: fixture-gated (E2E_AGEING_PO, attachment/catalogue viewer accounts) or per-project by design.
+
+Chrome walkthrough (user's Chrome, 127.0.0.1:5178, 8.5.1, throwaway user e2e.catalogue)
+--------------------------------------------------------------------------------------
+- Signed out, open /inventory/vehicles?ageingBand=0-30 → /login ("Your session has ended…") → sign in → back on
+  /inventory/vehicles?ageingBand=0-30 with the 0–30 filter applied.
+- Row "View" → /inventory/vehicles/<id> (MAE-VEH-000020); browser Back → list with query; Forward → detail.
+- Reload on the detail URL → same page, session kept (title + h1 MAE-VEH-000020).
+- Sidebar Suppliers → Suppliers page (title "Suppliers"), focus moved to main; Goods Receipts link works.
+- Unknown path → "Page not found".
+- Account menu → Sign out → /login; localStorage holds only the theme key (no token).
+- Browser Back after sign-out → protected Goods Receipts page redirects to /login.
+- Console (tracked from sign-out onward): no errors/warnings. Console cleanliness across the flows is asserted by
+  the Playwright specs (watchConsole), which passed.
+
+Scope
+-----
+Changed only ui/package.json and ui/package-lock.json (+ docs/evidence and the log). No source, backend,
+schema, migration, auth/RBAC or API change. Temporary stacks, DBs and the baseline copy were removed afterwards.

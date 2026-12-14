@@ -1,0 +1,118 @@
+E-07 — Stock ageing: opening-stock origin end to end (2026-12-10; audit roadmap R4)
+=================================================================================
+
+Git: dev at 297a16f + uncommitted D-05 and G-07 close-outs (preserved, not reset/stashed).
+
+Rule (read from code, not assumed)
+----------------------------------
+- Origin: GOODS_RECEIPT unit → received date of its POSTED receipt (must equal the unit's); OPENING_STOCK unit →
+  its received date (from the file) ONLY when its batch approval has received_dates_approved = true; otherwise
+  MISSING_ORIGIN / OPENING_NOT_APPROVED (vehicles/pgstore.go originReliable; ageing.OriginReason).
+- Age = business date (BUSINESS_TIME_ZONE, Asia/Kolkata) − origin date, whole days. Future dates are refused at
+  preview (FUTURE_DATE); age filters are bounded at 36500 days.
+- Bands: current configuration (v1 = LED-008 recommended, PROPOSED, OQ-45): 0–30, 31–60, 61–90, Over 90;
+  min ≤ age ≤ max, last open-ended. The tests read them from GET /stock-ageing/configuration.
+
+DEFECT FOUND AND FIXED
+----------------------
+Symptom: the ageing SUMMARY (GET /vehicle-units/ageing-summary; the "Stock ageing" panel and its tiles) counted
+EVERY opening-stock unit as "No reliable origin date — Opening-stock date not approved", even when the approval
+had approved the dates. List rows, detail, band filter and age filters were correct.
+Root cause: vehicles.PGStore.AgeingOrigins (the summary's own query) selected source type, received date and the
+GRN status/date but never oa.received_dates_approved, so ageing.Origin.OpeningApproved stayed false. (The list and
+detail use scanUnitWith, which reads it; the SQL filters use originReliable, which checks it.) The opening-stock
+path was added in G-07 after E-07's summary and this query was missed.
+Fix (smallest): select oa.received_dates_approved (the join already existed in originFrom) and set
+OpeningApproved = value. No migration, no route/contract change, no rule change.
+Proof on the same data (desktop run tag DMXHEJ06J, 11 units: 8 opening stock dates approved, 1 not, 2 GRN):
+  pre-fix API (HEAD pgstore.go via go build -overlay, :8094): withOrigin 2, missingOrigin 9 {OPENING_NOT_APPROVED: 9},
+    bands 0-30:1 31-60:1 61-90:0 over-90:0
+  fixed API (:8093):                                        withOrigin 10, missingOrigin 1 {OPENING_NOT_APPROVED: 1},
+    bands 0-30:3 31-60:3 61-90:2 over-90:2
+Regression test: internal/modules/openingstock/ageing_integration_test.go TestCommittedOpeningStockAgesFromItsApprovedDate
+— FAILED before the fix ("summary band 0-30: 0, want 2 … MissingByReason:map[OPENING_NOT_APPROVED:9]"), PASSES after.
+
+Also corrected (E-07's own copy): the panel said "Age counts whole days from the posted goods receipt date." —
+now "…from the approved origin date: the posted goods receipt date or the approved opening-stock date."
+
+Environment (local, disposable)
+-------------------------------
+- e2e_e07: created empty, migrated (24), scripts/e2e/setup-ci-database.sh, + PROPOSED stock.import.commit on
+  inventory_manager (G-07 spec convention). API bin/api :8093 (rebuilt with the fix): APP_ENV=development,
+  RBAC_ALLOW_PROPOSED_GRANTS=true (as CI and the original E-07 run), OPENING_STOCK_APPROVED_STATUSES=
+  AVAILABLE,RECEIVED_PENDING_PDI (test setting, not OQ-47), RATE_LIMIT_RPS=100 RATE_LIMIT_BURST=200 (documented E2E
+  setting; the first GRN-spec run hit 429 RATE_LIMITED at the default 20/40 — environment, not a defect).
+  Vite 127.0.0.1:5176. PO fixtures for the existing GRN spec created through the real API (create, submit by
+  e2e.catalogue, approve by e2e.approver).
+- e2e_e07_it: Go integration database (migrated 24). e2e_e07_ci: fresh CI-config regression database. Both dropped.
+
+Go
+--
+- NEW TestCommittedOpeningStockAgesFromItsApprovedDate (clock 2026-06-30 Asia/Kolkata; bands from the DB):
+  opening-stock units at 0,30,31,60,61,90,91 and 9677 days (2000-01-01), committed after approval with dates approved:
+  received_date = file date, source OPENING_STOCK, no goods receipt; list: AGED, origin OPENING_STOCK, date, age,
+  band = configuration; band filter per band; minAgeDays=maxAgeDays=edge → exactly that unit; maxAgeDays 36501
+  refused; a batch with dates NOT approved → MISSING_ORIGIN/OPENING_NOT_APPROVED, no age/band, originStatus
+  MISSING 1 / KNOWN 0; the fixture's posted GRN unit (CH-EXIST, 2026-01-15) stays GRN, age 166, source
+  GOODS_RECEIPT; summary: total = all units = 10, withOrigin 9, missing 1, every band count matches, Σbands =
+  withOrigin, unbanded 0; one movement per committed unit.
+- -race: vehicles, ageing, openingstock packages ok (67 PASS incl. existing TestAgeingBandBoundariesAndFilters,
+  TestAgeingMissingAndUnreliableOrigins, TestAgeingPermissionsAndScope, TestAgeingBandConfigurationLifecycle).
+- Full suite REQUIRE_INTEGRATION_TESTS=1 go test -count=1 ./... : 24 ok, 9 no test files, exit 0.
+- go vet 0; gofmt clean; make swagger-check 0 (no contract change).
+
+Playwright (REQUIRE_E2E_FIXTURES=1)
+-----------------------------------
+- NEW ui/e2e/ageing-opening-stock.e2e.ts, desktop + mobile: 4/4 passed (two runs).
+  1. Bands from the configuration; opening-stock batch (G-06 screen upload) with one unit per band edge
+     (0,30,31,60,61,90,91) + 2000-01-01; second user approves (dates approved); commit; second batch approved with
+     dates NOT approved; two goods receipts (fresh approved POs) received 30 and 31 days ago, posted.
+     API: each unit its own origin source/date, age, band; NA unit MISSING/OPENING_NOT_APPROVED; summary total 11 =
+     list, withOrigin 10, missing 1, bands 3/3/2/2 = expected and Σ = withOrigin; band filter per band; exact-edge
+     age filter returns one GRN + one OPENING_STOCK unit; originStatus=KNOWN = 10; maxAgeDays=36501 → 422.
+     Sources: opening stock → batch, no receipt/PO; GRN → its receipt, no batch.
+     DB: each chassis once, source/received date/receipt/batch flags as expected, exactly 1 stock movement per unit;
+     approvals f/t; /stock-reconciliation 0 discrepancies.
+     Screens: panel text, tiles = API counts, each row shows age, band and "from opening stock of …" /
+     "from goods receipt of …" or "No reliable origin date — Opening-stock date not approved"; band tile filter and
+     missing tile filter (URL + counts); details: "0 days (as of", "OSI-… · line 3", oldest age, GRN detail with its
+     GRN number, NA detail "Why no age"; no horizontal overflow; no console problems.
+  2. Panel states: loading (summary held) → "Loading stock ageing" status; empty filter → "0 vehicles as of" +
+     "No vehicles match these filters"; summary 500 → "Stock ageing could not be loaded." alert with "Try again",
+     retry recovers.
+- Existing ui/e2e/ageing.e2e.ts (GRN origin, ages 0/30/31/60/61/90/91, drift → missing): desktop 1/1, mobile 1/1.
+
+Chrome walkthrough (user's Chrome, tab on 127.0.0.1:5176; desktop run tag DMXHEMHWN)
+-----------------------------------------------------------------------------------
+- Vehicle list ?q=DMXHEMHWN: "11 vehicles as of 10 Dec 2026 (Asia/Kolkata). Age counts whole days from the approved
+  origin date: …"; tiles 0–30 3, 31–60 3, 61–90 2, Over 90 2, No reliable origin date 1 ("Opening-stock date not
+  approved: 1"). GR-30 → 30 days 0–30 "from goods receipt of 10 Nov 2026"; GR-31 → 31 days 31–60; OS-30 → 30 days
+  0–30 "from opening stock of 10 Nov 2026"; OS-90 → 61–90; OS-0 → 0 days; OS-9840 → 9840 days Over 90; NA-1 → No
+  reliable origin date. (screenshots/chrome-01-mixed-origins-list.jpg)
+- 31–60 tile (dark theme): URL ageingBand=31-60, 3 vehicles = GR-31, OS-31, OS-60. (chrome-02-band-filter-dark.jpg)
+- MAE-VEH-000072: stock age 9840 days (as of 10 Dec 2026), Over 90 days, origin 1 Jan 2000 (Opening stock),
+  "OSI-000005 · line 10". (chrome-03-opening-stock-9840-days.jpg). Console: no errors. Theme set back to system.
+
+Frontend checks
+---------------
+npm run lint 0, typecheck 0, prettier --check src e2e 0, tsc -p tsconfig.e2e.json 0, npm run build 0.
+Vitest: 438/438 (39 files) run alone with --maxWorkers=4. A first run in parallel with the Go suite and Playwright
+had 4 timeouts (5000 ms) in pdi/receiving/vehicles tests — the known load issue recorded in the original E-07 entry.
+
+Regression
+----------
+- CI set (opening-stock, opening-stock-preflight, reconciliation) on fresh e2e_e07_ci with CI's settings:
+  14 passed, gate "all mandatory browser tests passed; none skipped".
+- G-07 ui/e2e/opening-stock-commit.e2e.ts on e2e_e07: 7/8 in a loaded run — mobile "became a duplicate" failed at
+  the approval checkbox ("Clicking the checkbox did not change its state", element not stable); passed 2/2 re-run
+  alone (and 8/8 twice in the G-07 close-out). Load-related flake in G-07's approval form; not changed (out of scope).
+- vehicles.e2e.ts (D-08) not run: its fixture layout does not match the CI database (recorded in the D-05 close-out).
+
+Remaining
+---------
+- OQ-45: bands v1 are PROPOSED (not owner-approved); time zone and "accepted GRN date" meaning to confirm. OQ-46: age
+  after sale. OQ-47/OQ-49/RB-5: opening stock cannot be committed in production yet, so no opening-stock age exists
+  in production until the owner decides.
+- Out of scope, observed: vehicle page Identifiers card says "As captured on the goods receipt." for opening-stock
+  units (D-08 copy; seen also in G-07).
+Stack left running: API :8093, Vite :5176, database e2e_e07 (for the Chrome tab). D-05 and G-07 stacks untouched.

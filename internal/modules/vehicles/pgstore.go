@@ -133,15 +133,20 @@ func (s *PGStore) AgeingOrigins(ctx context.Context, f ListFilter) ([]ageing.Ori
 	return queryAll(ctx, s.pool, func(r pgx.Row) (ageing.Origin, error) {
 		var o ageing.Origin
 		var st, d *string
-		err := r.Scan(&o.SourceType, &o.Date, &st, &d)
+		var opening *bool
+		err := r.Scan(&o.SourceType, &o.Date, &st, &d, &opening)
 		if st != nil {
 			o.GRNStatus = *st
 		}
 		if d != nil {
 			o.GRNDate = *d
 		}
+		// An opening-stock unit's date counts only when its batch approval approved it
+		// (the same rule as the list and detail: scanUnitWith / originReliable).
+		o.OpeningApproved = opening != nil && *opening
 		return o, err
-	}, `SELECT v.source_type, to_char(v.received_date, 'YYYY-MM-DD'), og.status, to_char(og.received_date, 'YYYY-MM-DD')`+
+	}, `SELECT v.source_type, to_char(v.received_date, 'YYYY-MM-DD'), og.status, to_char(og.received_date, 'YYYY-MM-DD'),
+		oa.received_dates_approved`+
 		originFrom+where, args...)
 }
 
